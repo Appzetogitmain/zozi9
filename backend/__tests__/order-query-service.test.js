@@ -140,4 +140,27 @@ describe("orderQueryService", () => {
     expect(result.requiresLocation).toBe(false);
     expect(result.orders.map((order) => order.orderId)).toEqual(["ORD-1", "ORD-3"]);
   });
+
+  test("fetchAvailableOrdersForDelivery only offers live delivery searches and recent legacy orders", async () => {
+    mockDeliveryFindById.mockResolvedValue({
+      _id: "rider-1",
+      location: { type: "Point", coordinates: [77.59, 12.97] },
+    });
+    mockSellerFind.mockReturnValueOnce(makeSelectChain([{ _id: "seller-1" }]));
+    mockOrderFind.mockImplementation(() => makeOrderQueryChain([]));
+
+    const before = Date.now();
+    await fetchAvailableOrdersForDelivery({ userId: "rider-1" });
+
+    const [v2Query] = mockOrderFind.mock.calls[0];
+    expect(v2Query.$or).toBeUndefined();
+    expect(v2Query.workflowVersion).toEqual({ $gte: 2 });
+    expect(v2Query.workflowStatus).toBe("DELIVERY_SEARCH");
+    expect(v2Query.deliverySearchExpiresAt.$gt.getTime()).toBeGreaterThanOrEqual(before);
+
+    const [legacyQuery] = mockOrderFind.mock.calls[1];
+    const cutoff = legacyQuery.createdAt.$gte.getTime();
+    expect(before - cutoff).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000 - 1000);
+    expect(before - cutoff).toBeLessThanOrEqual(24 * 60 * 60 * 1000 + 1000);
+  });
 });

@@ -2,7 +2,8 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     User, MapPin, Package, CreditCard, Wallet, ChevronRight,
-    LogOut, ShieldCheck, Heart, HelpCircle, Info, Edit2, ChevronLeft, Bell, Gift, UserPlus, Briefcase
+    LogOut, ShieldCheck, Heart, HelpCircle, Info, Edit2, ChevronLeft, Bell, Gift, UserPlus, Briefcase,
+    ScrollText, Truck, RotateCcw
 } from 'lucide-react';
 import { useAuth } from '@core/context/AuthContext';
 import { useSettings } from '@core/context/SettingsContext';
@@ -242,6 +243,27 @@ const ProfilePage = () => {
                                 path="/privacy"
                                 color="#a855f7"
                                 bg="rgba(168,85,247,0.08)"
+                            />
+                            <MenuItem
+                                icon={ScrollText}
+                                label="Terms & Conditions"
+                                path="/terms"
+                                color="#6366f1"
+                                bg="rgba(99,102,241,0.08)"
+                            />
+                            <MenuItem
+                                icon={Truck}
+                                label="Shipping Policy"
+                                path="/shipping-policy"
+                                color="#f59e0b"
+                                bg="rgba(245,158,11,0.08)"
+                            />
+                            <MenuItem
+                                icon={RotateCcw}
+                                label="Cancellation & Refund Policy"
+                                path="/refund-policy"
+                                color="#ef4444"
+                                bg="rgba(239,68,68,0.08)"
                             />
                             <MenuItem
                                 icon={Info}

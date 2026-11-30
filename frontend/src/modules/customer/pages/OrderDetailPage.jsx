@@ -915,15 +915,6 @@ const OrderDetailPage = () => {
                     Pay Now <ArrowRight size={14} />
                   </>
                 )}
-                {isPaying ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" /> Paying
-                  </>
-                ) : (
-                  <>
-                    Pay Now <ArrowRight size={14} />
-                  </>
-                )}
               </button>
             </div>
           </motion.div>

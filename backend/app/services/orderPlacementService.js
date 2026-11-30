@@ -212,6 +212,17 @@ async function consumeCartItems({
   await cart.save({ session });
 }
 
+/** Removes a paid order's items from the customer's saved cart (quantities are subtracted). */
+export async function removeOrderedItemsFromCart({ customerId, items }) {
+  if (!customerId || !Array.isArray(items) || items.length === 0) return;
+  await consumeCartItems({
+    customerId,
+    source: "DIRECT_ITEMS",
+    orderItemsInput: items,
+    session: null,
+  });
+}
+
 function buildCheckoutGroupStatus(paymentMode) {
   return paymentMode === "ONLINE" ? "PAYMENT_PENDING" : "CREATED";
 }
@@ -523,13 +534,17 @@ export async function placeOrderAtomic({
       await Transaction.create(transactionRows, { session, ordered: true });
     }
 
-    await consumeCartItems({
-      customerId,
-      source: resolvedSource || source,
-      orderItemsInput,
-      session,
-      cartDocument,
-    });
+    // An online order is not real until it is paid: keep the cart so a failed or
+    // abandoned payment leaves it intact. It is emptied when the payment is captured.
+    if (paymentMode !== "ONLINE") {
+      await consumeCartItems({
+        customerId,
+        source: resolvedSource || source,
+        orderItemsInput,
+        session,
+        cartDocument,
+      });
+    }
 
     await session.commitTransaction();
 
@@ -559,7 +574,8 @@ export async function placeOrderAtomic({
       }
     }
 
-    for (const order of orders) {
+    // Unpaid online orders are announced only once the payment is captured (paymentService)
+    for (const order of shouldStartSellerWorkflow ? orders : []) {
       emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_PLACED, {
         orderId: order.orderId,
         checkoutGroupId,

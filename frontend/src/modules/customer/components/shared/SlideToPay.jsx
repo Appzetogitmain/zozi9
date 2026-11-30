@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, useAnimation, useMotionValue, useTransform } from 'framer-motion';
 import { ChevronRight, Check, ChevronsRight } from 'lucide-react';
 
@@ -12,6 +12,7 @@ const SlideToPay = ({
     const [isCompleted, setIsCompleted] = useState(false);
     const controls = useAnimation();
     const x = useMotionValue(0);
+    const containerRef = useRef(null);
     const [containerWidth, setContainerWidth] = useState(0);
     const [sliderWidth, setSliderWidth] = useState(56); // Width of the sliding circle
 
@@ -30,8 +31,20 @@ const SlideToPay = ({
     // Opacity for the checkmark to fade in
     const checkOpacity = useTransform(x, [maxDrag * 0.5, maxDrag], [0, 1]);
 
-    // Background fill progress
-    const fillWidth = useTransform(x, [0, maxDrag], [0, containerWidth]);
+    // Background fill progress (transform, not width, so dragging doesn't relayout every frame)
+    const fillScale = useTransform(x, [0, maxDrag], [0, 1]);
+
+    // Measure once and on resize instead of on every render
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return undefined;
+        const measure = () => setContainerWidth(el.offsetWidth);
+        measure();
+        if (typeof ResizeObserver === 'undefined') return undefined;
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
 
     const handleDragEnd = async () => {
         const currentX = x.get();
@@ -64,12 +77,12 @@ const SlideToPay = ({
     return (
         <div
             className="relative h-16 w-full rounded-full overflow-hidden select-none touch-none bg-linear-to-r from-primary via-primary to-primary shadow-[0_18px_45px_rgba(4,120,87,0.35)] border border-white/10"
-            ref={(el) => el && setContainerWidth(el.offsetWidth)}
+            ref={containerRef}
         >
             {/* Progress Fill */}
             <motion.div
-                className="absolute inset-y-0 left-0 bg-white/15"
-                style={{ width: fillWidth }}
+                className="absolute inset-0 origin-left bg-white/15"
+                style={{ scaleX: fillScale }}
             />
 
             {/* Shimmer Effect Background (continuous sweep) */}
@@ -125,7 +138,7 @@ const SlideToPay = ({
             >
                 {isLoading || isCompleted ? (
                     <motion.div
-                        className="h-6 w-6 border-2 border-white border-t-transparent rounded-full animate-spin"
+                        className="h-6 w-6 border-2 border-primary border-t-transparent rounded-full animate-spin"
                     />
                 ) : (
                     <motion.div

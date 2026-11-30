@@ -5,6 +5,9 @@ import Order from "../models/order.js";
 import CheckoutGroup from "../models/checkoutGroup.js";
 import Payment from "../models/payment.js";
 import PaymentWebhookEvent from "../models/paymentWebhookEvent.js";
+import User from "../models/customer.js";
+import Transaction from "../models/transaction.js";
+import { removeOrderedItemsFromCart } from "./orderPlacementService.js";
 import { ORDER_PAYMENT_STATUS } from "../constants/finance.js";
 import {
   PAYMENT_EVENT_SOURCE,
@@ -379,6 +382,98 @@ async function updateCheckoutGroupPaymentStatus(checkoutGroupId, nextStatus) {
   }
 }
 
+/**
+ * Cancels online orders whose payment never completed and undoes what placement did:
+ * releases reserved stock, refunds any wallet amount, voids the pending seller
+ * transactions and gives back a Spin & Win reward. Only orders still waiting for
+ * payment (workflow CREATED) are touched, so calling it twice is harmless.
+ */
+async function cancelUnpaidOnlineOrders(orders, {
+  checkoutGroupId = null,
+  reason = "Payment failed",
+  notifyCustomer = true,
+} = {}) {
+  const cancelled = [];
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
+    let walletRefund = 0;
+    for (const order of orders) {
+      const orderForUpdate = await Order.findById(order._id, null, { session });
+      if (
+        !orderForUpdate ||
+        orderForUpdate.paymentMode !== "ONLINE" ||
+        orderForUpdate.workflowStatus !== WORKFLOW_STATUS.CREATED ||
+        orderForUpdate.status === "cancelled" ||
+        orderForUpdate.paymentStatus === ORDER_PAYMENT_STATUS.PAID
+      ) {
+        continue;
+      }
+      await releaseReservedStockForOrder(orderForUpdate, { session, reason });
+      orderForUpdate.status = "cancelled";
+      orderForUpdate.orderStatus = "cancelled";
+      orderForUpdate.workflowStatus = WORKFLOW_STATUS.CANCELLED;
+      orderForUpdate.cancelledBy = "system";
+      orderForUpdate.cancelReason = reason;
+      orderForUpdate.paymentStatus = ORDER_PAYMENT_STATUS.FAILED;
+      orderForUpdate.set("payment.status", "failed");
+      await orderForUpdate.save({ session });
+      walletRefund += Number(orderForUpdate.pricing?.walletAmount || 0);
+      cancelled.push(orderForUpdate);
+    }
+
+    if (cancelled.length > 0) {
+      await Transaction.updateMany(
+        { reference: { $in: cancelled.map((order) => order.orderId) }, type: "Order Payment" },
+        { $set: { status: "Failed" } },
+        { session },
+      );
+
+      const refund = Math.round(walletRefund * 100) / 100;
+      const customerId = cancelled[0].customer;
+      if (refund > 0 && customerId) {
+        await User.updateOne({ _id: customerId }, { $inc: { walletBalance: refund } }, { session });
+        await Transaction.create([{
+          user: customerId,
+          userModel: "User",
+          type: "Refund",
+          amount: refund,
+          status: "Settled",
+          reference: `WLT-REFUND-${checkoutGroupId || cancelled[0].orderId}`,
+          meta: { checkoutGroupId, reason },
+        }], { session });
+      }
+    }
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+
+  if (cancelled.length === 0) return cancelled;
+
+  await updateCheckoutGroupPaymentStatus(checkoutGroupId, PAYMENT_STATUS.CANCELLED);
+  // Give back any Spin & Win reward used on the failed payment (after the transaction committed)
+  for (const order of cancelled) {
+    await restoreRewardForOrder(order, { reason: "payment_failed" });
+  }
+  // The seller is never told about an unpaid online order, so only the customer hears of it
+  if (notifyCustomer) {
+    for (const order of cancelled) {
+      emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_CANCELLED, {
+        orderId: order.orderId,
+        checkoutGroupId,
+        customerId: order.customer,
+        userId: order.customer,
+        customerMessage: "Order was cancelled because payment failed.",
+      });
+    }
+  }
+  return cancelled;
+}
+
 async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reason) {
   const orders = await getRelatedOrdersForPayment(payment);
   if (!orders.length) return;
@@ -394,6 +489,16 @@ async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reas
         },
       });
       await moveOrderToSellerPendingAfterPayment(order._id);
+      // The cart was kept at placement in case the payment failed; the order is real now
+      await removeOrderedItemsFromCart({ customerId: order.customer, items: order.items }).catch(
+        (error) => console.warn("[payment] cart cleanup after capture failed:", error.message),
+      );
+      emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_PLACED, {
+        orderId: order.orderId,
+        checkoutGroupId: payment.checkoutGroupId,
+        customerId: order.customer,
+        userId: order.customer,
+      });
       emitNotificationEvent(NOTIFICATION_EVENTS.PAYMENT_SUCCESS, {
         orderId: order.orderId,
         checkoutGroupId: payment.checkoutGroupId,
@@ -412,52 +517,10 @@ async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reas
   }
 
   if (nextStatus === PAYMENT_STATUS.FAILED || nextStatus === PAYMENT_STATUS.CANCELLED) {
-    const session = await mongoose.startSession();
-    try {
-      session.startTransaction();
-      for (const order of orders) {
-        const orderForUpdate = await Order.findById(order._id, null, { session });
-        if (
-          orderForUpdate &&
-          orderForUpdate.workflowStatus === WORKFLOW_STATUS.CREATED &&
-          orderForUpdate.status !== "cancelled"
-        ) {
-          await releaseReservedStockForOrder(orderForUpdate, {
-            session,
-            reason: reason || "Payment failed",
-          });
-          orderForUpdate.status = "cancelled";
-          orderForUpdate.orderStatus = "cancelled";
-          orderForUpdate.workflowStatus = WORKFLOW_STATUS.CANCELLED;
-          orderForUpdate.cancelledBy = "system";
-          orderForUpdate.cancelReason = reason || "Payment failed";
-          orderForUpdate.paymentStatus = ORDER_PAYMENT_STATUS.FAILED;
-          await orderForUpdate.save({ session });
-        }
-      }
-      await session.commitTransaction();
-    } catch (error) {
-      await session.abortTransaction();
-      throw error;
-    } finally {
-      session.endSession();
-    }
-    await updateCheckoutGroupPaymentStatus(payment.checkoutGroupId, nextStatus);
-    // Give back any Spin & Win reward used on the failed payment (after the transaction committed)
-    for (const order of orders) {
-      await restoreRewardForOrder(order, { reason: "payment_failed" });
-    }
-    for (const order of orders) {
-      emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_CANCELLED, {
-        orderId: order.orderId,
-        checkoutGroupId: payment.checkoutGroupId,
-        customerId: order.customer,
-        userId: order.customer,
-        sellerId: order.seller,
-        customerMessage: "Order was cancelled because payment failed.",
-        sellerMessage: `Order #${order.orderId} was cancelled because payment failed.`,
-      });
-    }
+    await cancelUnpaidOnlineOrders(orders, {
+      checkoutGroupId: payment.checkoutGroupId,
+      reason: reason || "Payment failed",
+    });
     return;
   }
 
@@ -743,14 +806,32 @@ export async function processRazorpayWebhook({
     return { accepted: true, ignored: true, reason: "Payment attempt not found" };
   }
 
-  let nextStatus = payment.status;
+  // A "payment.failed" event is one failed attempt, not a failed order: the customer can
+  // retry in the same Razorpay window. Orders are cancelled only when the customer leaves
+  // the payment (abandonPendingPayment) or the reservation times out (orderAutoCancelJob).
+  const previousStatus = payment.status;
+  let nextStatus = previousStatus;
   if (eventType === "payment.captured" || eventType === "order.paid") {
     nextStatus = PAYMENT_STATUS.CAPTURED;
-  } else if (eventType === "payment.failed") {
-    nextStatus = PAYMENT_STATUS.FAILED;
   }
 
-  if (nextStatus !== payment.status) {
+  const statusChanged =
+    nextStatus !== previousStatus && canTransitionPaymentStatus(previousStatus, nextStatus);
+  if (nextStatus !== previousStatus && !statusChanged) {
+    // e.g. money captured for an order the customer already abandoned: needs a manual refund
+    console.error(JSON.stringify({
+      level: "error",
+      ts: new Date().toISOString(),
+      event: "payment_webhook_unexpected_transition",
+      correlationId,
+      gatewayOrderId: merchantOrderId,
+      fromStatus: previousStatus,
+      toStatus: nextStatus,
+      eventType,
+    }));
+  }
+
+  if (statusChanged) {
     await transitionPaymentState(payment, {
       nextStatus,
       source: PAYMENT_EVENT_SOURCE.WEBHOOK,
@@ -773,7 +854,8 @@ export async function processRazorpayWebhook({
     },
   );
 
-  if (nextStatus !== payment.status) {
+  // transitionPaymentState already set payment.status, so compare with the status before it
+  if (statusChanged) {
     await handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, eventType);
   }
 
@@ -783,6 +865,101 @@ export async function processRazorpayWebhook({
     paymentStatus: nextStatus,
     publicOrderId: payment.publicOrderId,
   };
+}
+
+/**
+ * Called by the checkout page when an online payment did not go through (Razorpay
+ * reported a failure, the customer closed the window, or the gateway could not start).
+ * Razorpay is asked first whether money was actually taken: if so the order goes ahead
+ * as paid; otherwise the unpaid orders are cancelled so the customer can check out again
+ * (for example with Cash on Delivery).
+ *
+ * Returns { status: "PAID" | "PENDING" | "CANCELLED" }.
+ */
+export async function abandonPendingPayment({ orderRef, userId, reason = "", correlationId = null }) {
+  const target = await resolvePaymentTarget(orderRef);
+  for (const order of target.orders) {
+    if (String(order.customer) !== String(userId)) {
+      const err = new Error("You are not allowed to change this order");
+      err.statusCode = 403;
+      throw err;
+    }
+    if (order.paymentMode !== "ONLINE") {
+      const err = new Error("Only online-payment orders can be abandoned");
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  if (target.orders.some((order) => order.paymentStatus === ORDER_PAYMENT_STATUS.PAID)) {
+    return { status: "PAID" };
+  }
+
+  const paymentScopeQuery = target.checkoutGroupId
+    ? { checkoutGroupId: target.checkoutGroupId }
+    : { order: target.primaryOrder._id };
+  const openPayments = await Payment.find({
+    ...paymentScopeQuery,
+    status: { $in: [PAYMENT_STATUS.CREATED, PAYMENT_STATUS.PENDING, PAYMENT_STATUS.AUTHORIZED] },
+  }).sort({ createdAt: -1 });
+
+  // Never cancel an order Razorpay has taken money for. If Razorpay cannot be reached
+  // this throws, and the order is left for the payment-timeout job to settle.
+  const gatewayAttempts = openPayments.filter((payment) => payment.gatewayOrderId);
+  if (gatewayAttempts.length > 0) {
+    const client = getRazorpayClient();
+    for (const payment of gatewayAttempts) {
+      const attempts = await client.orders.fetchPayments(payment.gatewayOrderId);
+      const items = Array.isArray(attempts?.items) ? attempts.items : [];
+      const captured = items.find((item) => item.status === "captured");
+      if (captured) {
+        await transitionPaymentState(payment, {
+          nextStatus: PAYMENT_STATUS.CAPTURED,
+          source: PAYMENT_EVENT_SOURCE.SYSTEM,
+          reason: "Razorpay reports the payment as captured",
+          gatewayPaymentId: captured.id,
+        });
+        await handleOrderSideEffectsFromPaymentStatus(payment, PAYMENT_STATUS.CAPTURED, "success");
+        return { status: "PAID" };
+      }
+      // Authorized but not yet captured: Razorpay will capture or refund it shortly
+      if (items.some((item) => item.status === "authorized")) {
+        return { status: "PENDING" };
+      }
+    }
+  }
+
+  const cancelReason = reason === "dismissed"
+    ? "Payment not completed by customer"
+    : "Payment failed";
+
+  for (const payment of openPayments) {
+    if (canTransitionPaymentStatus(payment.status, PAYMENT_STATUS.CANCELLED)) {
+      await transitionPaymentState(payment, {
+        nextStatus: PAYMENT_STATUS.CANCELLED,
+        source: PAYMENT_EVENT_SOURCE.CLIENT_VERIFY,
+        reason: cancelReason,
+      });
+    }
+  }
+
+  // The customer is on the checkout page and sees the outcome there, so no notification
+  await cancelUnpaidOnlineOrders(target.orders, {
+    checkoutGroupId: target.checkoutGroupId,
+    reason: cancelReason,
+    notifyCustomer: false,
+  });
+
+  console.log(JSON.stringify({
+    level: "info",
+    ts: new Date().toISOString(),
+    event: "payment_abandoned",
+    correlationId,
+    orderRef: target.publicOrderRef,
+    reason: cancelReason,
+  }));
+
+  return { status: "CANCELLED" };
 }
 
 // Razorpay compatibility verifyClientPaymentCallback

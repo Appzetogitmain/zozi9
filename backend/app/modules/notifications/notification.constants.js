@@ -71,6 +71,8 @@ export const NOTIFICATIONS_ENABLED = () =>
 export const INVALID_FCM_TOKEN_CODES = new Set([
   "messaging/invalid-registration-token",
   "messaging/registration-token-not-registered",
+  // Token was issued for a different Firebase project; it can never succeed with this key.
+  "messaging/mismatched-credential",
 ]);
 
 export function normalizeNotificationRole(role) {

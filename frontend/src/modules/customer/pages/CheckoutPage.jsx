@@ -73,6 +73,10 @@ import CheckoutOrderSuccess from "./checkout/components/CheckoutOrderSuccess";
 
 const loadRazorpay = () => {
   return new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.onload = () => resolve(true);
@@ -264,6 +268,7 @@ const CheckoutPage = () => {
     : 0;
 
   const RECIPIENT_STORAGE_KEY = "appzeto_checkout_recipient_v1";
+  const CHECKOUT_ADDRESS_KEY_PREFIX = "appzeto_checkout_address_v1:";
 
   // Derived display values for primary delivery card
   const displayName =
@@ -395,6 +400,79 @@ const CheckoutPage = () => {
     typeof loc.lng === "number" &&
     Number.isFinite(loc.lat) &&
     Number.isFinite(loc.lng);
+
+  const customerId = user?._id || user?.id || null;
+
+  // Pre-fill the delivery address so the customer doesn't re-enter it every checkout:
+  // 1) the address they last used here, 2) a saved profile address, 3) the app's resolved location.
+  useEffect(() => {
+    if (currentAddress.address?.trim()) return;
+    // Wait for the profile so the per-customer stored address wins over the fallbacks.
+    if (isAuthenticated && !customerId) return;
+
+    if (customerId) {
+      try {
+        const stored = JSON.parse(
+          window.localStorage.getItem(`${CHECKOUT_ADDRESS_KEY_PREFIX}${customerId}`) || "null",
+        );
+        if (stored?.address?.trim()) {
+          setCurrentAddress((prev) => ({
+            ...prev,
+            ...stored,
+            name: prev.name || stored.name || "",
+            phone: prev.phone || stored.phone || "",
+          }));
+          return;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    const saved = locationSavedAddresses.find(
+      (addr) => addr.address?.trim() && isValidLatLng(addr.location),
+    );
+    if (saved) {
+      setCurrentAddress((prev) => ({
+        ...prev,
+        type: saved.label || prev.type,
+        address: saved.address,
+        landmark: "",
+        city: "",
+        ...(saved.placeId ? { placeId: saved.placeId } : {}),
+        location: saved.location,
+      }));
+      return;
+    }
+
+    const liveLoc = { lat: currentLocation?.latitude, lng: currentLocation?.longitude };
+    const liveName = String(currentLocation?.name || "").trim();
+    // Skip the placeholder and the raw "Lat …, Lng …" fallback name.
+    if (liveName && liveName !== "Locating..." && !/^Lat\s/.test(liveName) && isValidLatLng(liveLoc)) {
+      setCurrentAddress((prev) => ({
+        ...prev,
+        address: liveName,
+        landmark: "",
+        city: [currentLocation.city, currentLocation.state, currentLocation.pincode]
+          .filter(Boolean)
+          .join(", "),
+        location: liveLoc,
+      }));
+    }
+  }, [currentAddress.address, customerId, isAuthenticated, locationSavedAddresses, currentLocation]);
+
+  // Remember the chosen address until the customer changes it.
+  useEffect(() => {
+    if (!customerId || !currentAddress.address?.trim()) return;
+    try {
+      window.localStorage.setItem(
+        `${CHECKOUT_ADDRESS_KEY_PREFIX}${customerId}`,
+        JSON.stringify(currentAddress),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentAddress, customerId]);
 
   const resolveAddressCoords = async (addressText) => {
     const q = String(addressText || "").trim();
@@ -936,6 +1014,54 @@ const CheckoutPage = () => {
         }
 
         if (selectedPayment === "online") {
+          const showPaidOrder = (message) => {
+            clearCart();
+            showToast(message, "success");
+            setOrderId(mainOrderId);
+            setShowSuccess(true);
+            setTimeout(() => {
+              setIsPlacingOrder(false);
+              navigate(`/orders/${mainOrderId}`);
+            }, 3000);
+          };
+
+          // The payment did not go through: cancel the unpaid order and keep the customer
+          // on checkout with their cart, so they can retry or switch to Cash on Delivery.
+          // Runs once even if Razorpay reports both a failure and a dismissal.
+          let paymentSettled = false;
+          const abandonOnlinePayment = async (reason, message) => {
+            if (paymentSettled) return;
+            paymentSettled = true;
+            try {
+              const abandonRes = await customerApi.abandonPayment({ orderRef: paymentRef, reason });
+              const outcome = abandonRes.data?.result?.status;
+              if (outcome === "PAID") {
+                showPaidOrder("Payment received!");
+                return;
+              }
+              if (outcome === "PENDING") {
+                setIsPlacingOrder(false);
+                showToast("Your bank is still confirming the payment. Check the order status shortly.", "warning");
+                navigate(`/orders/${mainOrderId}`);
+                return;
+              }
+            } catch {
+              // Could not confirm with the server; the order stays unpaid and can be paid from its page
+              setIsPlacingOrder(false);
+              showToast("Payment not completed. You can pay from order details.", "error");
+              navigate(`/orders/${mainOrderId}`);
+              return;
+            }
+            setIsPlacingOrder(false);
+            const codAvailable = paymentMethods.some((method) => method.id === "cash");
+            if (codAvailable) setSelectedPayment("cash");
+            const reasonText = /[.!?]$/.test(message) ? message : `${message}.`;
+            showToast(
+              `${reasonText} Your order was not placed.${codAvailable ? " You can try again or choose Cash on Delivery." : " Please try again."}`,
+              "error"
+            );
+          };
+
           try {
             const res = await loadRazorpay();
             if (!res) {
@@ -955,6 +1081,7 @@ const CheckoutPage = () => {
                 description: "Order Payment",
                 order_id: gatewayOrderId,
                 handler: async function (response) {
+                  paymentSettled = true;
                   try {
                     const verifyRes = await customerApi.verifyClientPayment({
                       razorpay_order_id: response.razorpay_order_id,
@@ -962,21 +1089,18 @@ const CheckoutPage = () => {
                       razorpay_signature: response.razorpay_signature
                     });
                     if (verifyRes.data.success) {
-                      clearCart();
-                      showToast("Payment successful!", "success");
-                      setOrderId(mainOrderId);
-                      setShowSuccess(true);
-                      setTimeout(() => {
-                        setIsPlacingOrder(false);
-                        navigate(`/orders/${mainOrderId}`);
-                      }, 3000);
+                      showPaidOrder("Payment successful!");
                     } else {
                       throw new Error(verifyRes.data.message || "Payment verification failed");
                     }
                   } catch (error) {
-                    setIsPlacingOrder(false);
-                    showToast(error.response?.data?.message || error.message || "Payment verification failed", "error");
-                    navigate(`/orders/${mainOrderId}`);
+                    // Razorpay reported success but our check failed: the server asks Razorpay
+                    // directly and only cancels if no money was taken
+                    paymentSettled = false;
+                    await abandonOnlinePayment(
+                      "failed",
+                      error.response?.data?.message || error.message || "Payment verification failed."
+                    );
                   }
                 },
                 prefill: {
@@ -986,13 +1110,19 @@ const CheckoutPage = () => {
                 },
                 theme: {
                   color: "#e21b70"
+                },
+                modal: {
+                  // Closing the Razorpay window fires neither handler nor payment.failed
+                  ondismiss: function () {
+                    abandonOnlinePayment("dismissed", "Payment was not completed.");
+                  }
                 }
               };
               const rzp1 = new window.Razorpay(options);
-              rzp1.on('payment.failed', function (response){
-                setIsPlacingOrder(false);
-                showToast("Payment failed. Please try again.", "error");
-                navigate(`/orders/${mainOrderId}`);
+              rzp1.on('payment.failed', function () {
+                // Close the window so a retry inside it cannot pay for an order we cancel
+                try { rzp1.close(); } catch { /* already closed */ }
+                abandonOnlinePayment("failed", "Payment failed.");
               });
               rzp1.open();
               return;
@@ -1002,13 +1132,10 @@ const CheckoutPage = () => {
               );
             }
           } catch (payError) {
-            setIsPlacingOrder(false);
-            showToast(
-              payError.message ||
-                "Order created but payment gateway failed. Please pay from order details.",
-              "error"
+            await abandonOnlinePayment(
+              "failed",
+              payError.response?.data?.message || payError.message || "Could not start the payment."
             );
-            navigate(`/orders/${mainOrderId}`);
             return;
           }
         }
@@ -1305,7 +1432,7 @@ const CheckoutPage = () => {
                 <SlideToPay
                   amount={finalAmountToPay}
                   onSuccess={handlePlaceOrder}
-                  isLoading={isPlacingOrder || isPreviewLoading}
+                  isLoading={isPlacingOrder}
                   text={finalAmountToPay === 0 ? "Place Free Order" : "Order Now"}
                 />
               )}
@@ -1326,7 +1453,7 @@ const CheckoutPage = () => {
             <SlideToPay
               amount={finalAmountToPay}
               onSuccess={handlePlaceOrder}
-              isLoading={isPlacingOrder || isPreviewLoading}
+              isLoading={isPlacingOrder}
               text={finalAmountToPay === 0 ? "Place Free Order" : "Slide to Pay"}
             />
           )}

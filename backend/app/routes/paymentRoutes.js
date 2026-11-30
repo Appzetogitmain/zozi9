@@ -2,6 +2,7 @@ import express from "express";
 import {
   createPaymentOrder,
   verifyClientPayment,
+  abandonPayment,
   handleRazorpayWebhook,
 } from "../controller/paymentController.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
@@ -29,6 +30,18 @@ paymentRoute.post(
   verifyToken,
   paymentRouteRateLimiter,
   verifyClientPayment,
+);
+
+/**
+ * The online payment did not complete (failed, closed, or could not start).
+ * Cancels the unpaid order unless Razorpay reports the money as taken.
+ * Auth: Required
+ */
+paymentRoute.post(
+  "/abandon",
+  verifyToken,
+  paymentRouteRateLimiter,
+  abandonPayment,
 );
 
 /**

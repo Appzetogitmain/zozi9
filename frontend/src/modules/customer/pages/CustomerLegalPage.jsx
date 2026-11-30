@@ -1,15 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ScrollText, ShieldCheck } from 'lucide-react';
+import { ChevronLeft, RotateCcw, ScrollText, ShieldCheck, Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import LegalContent, { formatLegalDate } from '@shared/components/legal/LegalContent';
+import { LEGAL_TEMPLATES } from '@shared/components/legal/legalTemplates';
 import { customerApi } from '../services/customerApi';
 
 const PAGES = {
-    PRIVACY: { title: 'Privacy Policy', icon: ShieldCheck, empty: 'The privacy policy is not available at the moment.' },
-    TERMS: { title: 'Terms & Conditions', icon: ScrollText, empty: 'The terms and conditions are not available at the moment.' },
+    PRIVACY: { title: 'Privacy Policy', icon: ShieldCheck },
+    TERMS: { title: 'Terms & Conditions', icon: ScrollText },
+    SHIPPING: { title: 'Shipping Policy', icon: Truck },
+    REFUND: { title: 'Cancellation & Refund Policy', icon: RotateCcw },
 };
 
-/** Customer Terms / Privacy page; the content is written by the admin in Legal Pages */
+/**
+ * Customer policy page; the content is written by the admin in Legal Pages.
+ * Until the admin saves their own text (or if it can't be loaded) the starter template is shown,
+ * so the page is never empty: payment gateways such as Razorpay review these URLs.
+ */
 const CustomerLegalPage = ({ type }) => {
     const navigate = useNavigate();
     const page = PAGES[type];
@@ -67,10 +74,8 @@ const CustomerLegalPage = ({ type }) => {
                         <div className="flex items-center justify-center py-10">
                             <div className="animate-spin rounded-full h-8 w-8 border-2 border-primary border-t-transparent" />
                         </div>
-                    ) : content ? (
-                        <LegalContent html={content} />
                     ) : (
-                        <p className="text-sm text-slate-500">{page.empty}</p>
+                        <LegalContent html={content || LEGAL_TEMPLATES[type]} />
                     )}
                 </div>
             </div>

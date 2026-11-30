@@ -38,6 +38,7 @@ const SupportPage = lazy(() => import('../../modules/customer/pages/SupportPage'
 const ChatPage = lazy(() => import('../../modules/customer/pages/ChatPage'));
 const TermsPage = lazy(() => import('../../modules/customer/pages/TermsPage'));
 const PrivacyPage = lazy(() => import('../../modules/customer/pages/PrivacyPage'));
+const CustomerLegalPage = lazy(() => import('../../modules/customer/pages/CustomerLegalPage'));
 const AboutPage = lazy(() => import('../../modules/customer/pages/AboutPage'));
 const EditProfilePage = lazy(() => import('../../modules/customer/pages/EditProfilePage'));
 const OrderDetailPage = lazy(() => import('../../modules/customer/pages/OrderDetailPage'));
@@ -156,6 +157,9 @@ const AppRouter = () => {
                         { path: 'product/:id', element: <ProductDetailPage /> },
                         { path: 'terms', element: <TermsPage /> },
                         { path: 'privacy', element: <PrivacyPage /> },
+                        { path: 'shipping-policy', element: <CustomerLegalPage type="SHIPPING" /> },
+                        { path: 'refund-policy', element: <CustomerLegalPage type="REFUND" /> },
+                        { path: 'cancellation-refund-policy', element: <Navigate to="/refund-policy" replace /> },
                         { path: 'about', element: <AboutPage /> },
                         { path: 'offers', element: <OffersPage /> },
                         { path: 'careers', element: <CareersPage /> },

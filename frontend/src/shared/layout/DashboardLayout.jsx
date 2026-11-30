@@ -33,7 +33,8 @@ function isSellerAlertEligible(order) {
     const hasExpiry = Boolean(order.sellerPendingExpiresAt ?? order.expiresAt);
 
     if (hasExpiry && secondsLeftUntilSellerExpiry(order) <= 0) return false;
-    if (ws) return ws === 'SELLER_PENDING';
+    // The server only accepts while sellerPendingExpiresAt is in the future; without one it can't be accepted.
+    if (ws) return ws === 'SELLER_PENDING' && hasExpiry;
 
     // Backward compatibility: older payloads may not include workflowStatus.
     return status === 'pending';
@@ -64,7 +65,6 @@ const DashboardLayout = ({ children, navItems, title }) => {
 
     const shownOrderIdsRef = useRef(new Set());
     const shownReturnOrderIdsRef = useRef(new Set());
-    const isFirstLoadRef = useRef(true);
     const newOrderAlertRef = useRef(null);
     const newReturnAlertRef = useRef(null);
     const fetchOrdersRef = useRef(null);
@@ -171,15 +171,9 @@ const DashboardLayout = ({ children, navItems, title }) => {
                 const allOrders = Array.isArray(rawOrders) ? rawOrders : [];
                 setSellerOrders(allOrders);
 
+                // Expired requests are already filtered out, so after a refresh any order still
+                // inside its accept window re-opens with the remaining server-side time.
                 const pendingOrders = allOrders.filter(isSellerAlertEligible);
-
-                if (isFirstLoadRef.current) {
-                    const existingIds = new Set(pendingOrders.map((o) => o.orderId).filter(Boolean));
-                    shownOrderIdsRef.current = existingIds;
-                    isFirstLoadRef.current = false;
-                    setShownOrderIds(existingIds);
-                    return;
-                }
 
                 const newOrder = pendingOrders.find((o) => !shownOrderIdsRef.current.has(o.orderId));
                 if (!newOrder || newOrderAlertRef.current) return;

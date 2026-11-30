@@ -280,7 +280,14 @@ export async function sellerAcceptAtomic(sellerId, orderId) {
     sellerId: updated.seller?._id || updated.seller,
   });
 
-  return updated;
+  // Start the rider search as soon as the seller accepts. If it fails, the order stays
+  // SELLER_ACCEPTED and the seller's "PROCESS" button can still start it manually.
+  try {
+    return await processToDeliveryAtomic(sellerId, updated.orderId);
+  } catch (err) {
+    console.warn("[sellerAcceptAtomic] auto delivery search failed", updated.orderId, err.message);
+    return updated;
+  }
 }
 
 /**

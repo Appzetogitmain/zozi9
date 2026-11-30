@@ -100,6 +100,8 @@ export const customerApi = {
     axiosInstance.post("/payments/create-order", data),
   verifyPaymentStatus: (id) => axiosInstance.get(`/payments/status/${id}`),
   verifyClientPayment: (data) => axiosInstance.post("/payments/verify", data),
+  // Online payment did not complete: cancels the unpaid order unless Razorpay took the money
+  abandonPayment: (data) => axiosInstance.post("/payments/abandon", data),
 
   // Support & Reviews
   getProductReviews: (productId) =>

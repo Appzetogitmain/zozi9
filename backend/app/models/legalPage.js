@@ -5,7 +5,7 @@ const legalPageSchema = new mongoose.Schema(
         type: {
             type: String,
             required: true,
-            enum: ['TERMS', 'PRIVACY'],
+            enum: ['TERMS', 'PRIVACY', 'SHIPPING', 'REFUND'],
         },
         role: {
             type: String,

@@ -4,6 +4,9 @@ import Seller from "../models/seller.js";
 import { WORKFLOW_STATUS } from "../constants/orderWorkflow.js";
 import { distanceMeters } from "../utils/geoUtils.js";
 
+const LEGACY_AVAILABLE_MAX_AGE_MS = () =>
+  parseInt(process.env.LEGACY_AVAILABLE_ORDER_MAX_AGE_MS || `${24 * 60 * 60 * 1000}`, 10);
+
 function normalizeSellerStatusFilter(statusParam) {
   if (!statusParam || statusParam === "all") {
     return {};
@@ -290,13 +293,16 @@ export async function fetchAvailableOrdersForDelivery({
     userId,
   );
 
+  const now = new Date();
+
   let v2Orders = [];
   if (showDeliveries) {
+    // Only orders with a live accept window — deliveryAcceptAtomic rejects anything else,
+    // and stale rows (seller-accepted but never dispatched, or expired searches) must not ring riders.
     const v2OrdersRaw = await Order.find({
-      $or: [
-        { workflowStatus: { $in: [WORKFLOW_STATUS.DELIVERY_SEARCH, "DELIVERY_SEARCH", "SELLER_ACCEPT", "PACKED"] } },
-        { status: { $in: ["confirmed", "packed", "ready_for_pickup", "SELLER_ACCEPT", "DELIVERY_SEARCH"] } },
-      ],
+      workflowVersion: { $gte: 2 },
+      workflowStatus: WORKFLOW_STATUS.DELIVERY_SEARCH,
+      deliverySearchExpiresAt: { $gt: now },
       deliveryBoy: null,
       ...(sellerIds && sellerIds.length > 0 ? { seller: { $in: sellerIds } } : {}),
       skippedBy: { $nin: [userId] },
@@ -321,6 +327,8 @@ export async function fetchAvailableOrdersForDelivery({
         { workflowVersion: { $lt: 2 } },
       ],
       status: { $in: ["confirmed", "packed", "ready_for_pickup"] },
+      // Legacy rows have no accept deadline; ignore old ones so they don't resurface forever.
+      createdAt: { $gte: new Date(now.getTime() - LEGACY_AVAILABLE_MAX_AGE_MS()) },
       deliveryBoy: null,
       ...(sellerIds && sellerIds.length > 0 ? { seller: { $in: sellerIds } } : {}),
       skippedBy: { $nin: [userId] },

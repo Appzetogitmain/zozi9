@@ -191,6 +191,10 @@ const DeliveryLayout = () => {
     if (activeOrderRef.current || suppressIncomingModal) return;
     const newOrder = availableOrders.find((o) => {
       if (shownOrderIdsRef.current.has(o.orderId)) return false;
+      // v2 orders are only acceptable inside the server's search window; never fake one.
+      if (o.workflowVersion >= 2 && !o.isReturnPickup) {
+        return Boolean(o.deliverySearchExpiresAt) && secondsLeftUntilDeliveryExpiry(o.deliverySearchExpiresAt) > 0;
+      }
       return true;
     });
     if (!newOrder) return;
@@ -540,6 +544,9 @@ const DeliveryLayout = () => {
       toast.info("Order skipped");
     } catch (error) {
       console.error("Delivery Alert - Skip failed:", error);
+      // Server refuses skips for orders no longer open; remember it so it doesn't re-ring after reopen.
+      markIncomingOrderHandled(current.id);
+      stopOrderRingtone();
       setActiveOrder(null);
     }
   }, []);

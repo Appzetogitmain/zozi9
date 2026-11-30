@@ -1,7 +1,7 @@
 import LegalPage from '../models/legalPage.js';
 
 const ROLES = ['CUSTOMER', 'SELLER', 'DELIVERY'];
-const TYPES = ['TERMS', 'PRIVACY'];
+const TYPES = ['TERMS', 'PRIVACY', 'SHIPPING', 'REFUND'];
 const MAX_CONTENT_CHARS = 200000;
 
 function parseParams(params) {

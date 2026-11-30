@@ -3,6 +3,7 @@ import {
   createPaymentOrderForOrderRef,
   verifyRazorpayPaymentStatus,
   processRazorpayWebhook,
+  abandonPendingPayment,
 } from "../services/paymentService.js";
 import {
   createPaymentOrderSchema,
@@ -85,6 +86,32 @@ export const verifyClientPayment = async (req, res) => {
       payment: verification.payment,
     });
   } catch (error) {
+    return handleResponse(res, error.statusCode || 500, error.message);
+  }
+};
+
+export const abandonPayment = async (req, res) => {
+  try {
+    const orderRef = String(req.body?.orderRef || req.body?.orderId || "").trim();
+    if (!orderRef) {
+      return handleResponse(res, 400, "orderRef is required");
+    }
+    const reason = req.body?.reason === "dismissed" ? "dismissed" : "failed";
+
+    const result = await abandonPendingPayment({
+      orderRef,
+      userId: req.user?.id,
+      reason,
+      correlationId: req.correlationId || null,
+    });
+
+    return handleResponse(res, 200, "Payment state settled", result);
+  } catch (error) {
+    console.error("[PaymentController] abandonPayment failed", {
+      message: error?.message,
+      orderRef: req.body?.orderRef || req.body?.orderId || null,
+      userId: req.user?.id || null,
+    });
     return handleResponse(res, error.statusCode || 500, error.message);
   }
 };

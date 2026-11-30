@@ -33,7 +33,7 @@ const RootErrorBoundary = () => {
                 <div className="space-y-3">
                     <button
                         onClick={() => window.location.reload()}
-                        className="w-full bg-primary-600 hover:bg-primary-700 text-white font-semibold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-primary-200"
+                        className="w-full bg-primary hover:opacity-90 text-white font-semibold py-3 px-6 rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg"
                     >
                         <RefreshCw className="w-5 h-5" />
                         Refresh Page
@@ -55,7 +55,7 @@ const RootErrorBoundary = () => {
                 </div>
             </div>
 
-            <div className="mt-8 flex items-center gap-2 text-primary-600 font-semibold">
+            <div className="mt-8 flex items-center gap-2 text-primary font-semibold">
                 <ShoppingBag className="w-6 h-6" />
                 <span className="text-xl tracking-tight">{appName}</span>
             </div>

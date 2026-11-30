@@ -4,7 +4,7 @@ import { useToast } from '@shared/components/ui/Toast';
 import LegalContent, { LEGAL_PLACEHOLDERS, formatLegalDate } from '@shared/components/legal/LegalContent';
 import { cn } from '@/lib/utils';
 import { adminApi } from '../services/adminApi';
-import { LEGAL_TEMPLATES } from './legal/legalTemplates';
+import { LEGAL_TEMPLATES } from '@shared/components/legal/legalTemplates';
 import {
     HiOutlineDocumentText,
     HiOutlineListBullet,
@@ -17,14 +17,22 @@ import {
 } from 'react-icons/hi2';
 
 const ROLES = [
-    { id: 'CUSTOMER', label: 'Customer App', publicPath: { PRIVACY: '/privacy', TERMS: '/terms' } },
+    {
+        id: 'CUSTOMER',
+        label: 'Customer App',
+        publicPath: { PRIVACY: '/privacy', TERMS: '/terms', SHIPPING: '/shipping-policy', REFUND: '/refund-policy' },
+    },
     { id: 'SELLER', label: 'Seller Panel' },
     { id: 'DELIVERY', label: 'Delivery App' },
 ];
+// `roles` limits a page to some apps; shipping and refunds only apply to customers
 const TYPES = [
     { id: 'PRIVACY', label: 'Privacy Policy' },
     { id: 'TERMS', label: 'Terms & Conditions' },
+    { id: 'SHIPPING', label: 'Shipping Policy', roles: ['CUSTOMER'] },
+    { id: 'REFUND', label: 'Cancellation & Refunds', roles: ['CUSTOMER'] },
 ];
+const typesFor = (role) => TYPES.filter((t) => !t.roles || t.roles.includes(role));
 const MODES = [
     { id: 'edit', label: 'Editor', icon: HiOutlinePencilSquare },
     { id: 'html', label: 'HTML', icon: HiOutlineCodeBracket },
@@ -219,7 +227,7 @@ const AdminLegalPages = () => {
             <div>
                 <h1 className="ds-h1">Legal Pages</h1>
                 <p className="ds-description">
-                    Write and update the Privacy Policy and Terms & Conditions for each app. Changes are live as soon as you save.
+                    Write and update the legal and policy pages for each app. Changes are live as soon as you save.
                 </p>
             </div>
 
@@ -232,7 +240,7 @@ const AdminLegalPages = () => {
                             {ROLES.map((r) => (
                                 <button
                                     key={r.id}
-                                    onClick={() => switchPage(r.id, type)}
+                                    onClick={() => switchPage(r.id, typesFor(r.id).some((t) => t.id === type) ? type : 'PRIVACY')}
                                     className={cn('rounded-xl px-4 py-3 text-left text-sm font-bold transition-all', role === r.id ? 'bg-primary text-white shadow-md' : 'bg-slate-50 text-slate-600 hover:bg-slate-100')}
                                 >
                                     {r.label}
@@ -244,7 +252,7 @@ const AdminLegalPages = () => {
                     <Card className="rounded-2xl border-slate-100 bg-white p-4 shadow-sm">
                         <h3 className="mb-4 text-xs font-black uppercase tracking-widest text-slate-500">Page</h3>
                         <div className="flex flex-col gap-2">
-                            {TYPES.map((t) => (
+                            {typesFor(role).map((t) => (
                                 <button
                                     key={t.id}
                                     onClick={() => switchPage(role, t.id)}
@@ -346,7 +354,9 @@ const AdminLegalPages = () => {
 
                                 {isBlank(draft) && mode === 'edit' && (
                                     <div className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-700">
-                                        This page is empty, so {roleInfo.label.toLowerCase()} users see "not available". Write it below or start from the template.
+                                        {role === 'CUSTOMER'
+                                            ? 'This page is empty, so customers see the starter template. Write your own below or start from the template.'
+                                            : `This page is empty, so ${roleInfo.label.toLowerCase()} users see "not available". Write it below or start from the template.`}
                                         Templates are a starting point; have the final text checked by a lawyer.
                                     </div>
                                 )}

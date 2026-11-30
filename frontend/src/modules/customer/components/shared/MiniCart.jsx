@@ -24,7 +24,7 @@ const MiniCart = () => {
     const isWishlistPage = path.startsWith('/wishlist');
     const isAddressesPage = path.startsWith('/addresses');
     const isSupportPage = path.startsWith('/support');
-    const isPrivacyPage = path.startsWith('/privacy');
+    const isPrivacyPage = ['/privacy', '/terms', '/shipping-policy', '/refund-policy'].some((p) => path.startsWith(p));
     const isAboutPage = path.startsWith('/about');
 
     return (
