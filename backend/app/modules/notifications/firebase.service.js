@@ -69,7 +69,7 @@ export async function sendFCM(tokens = [], payload = {}) {
   const resolvedLink = isWebLink(link) ? link : "";
   const title = payload.title || "";
   const body = payload.body || payload.message || "";
-  const tag = data.orderId || data.eventType || "quick-commerce";
+  const tag = data.tag || data.orderId || data.eventType || "quick-commerce";
   const image = resolveImageUrl(payload, data);
   const chunks = chunkArray(tokens, MAX_FCM_MULTICAST_TOKENS);
 
@@ -88,6 +88,24 @@ export async function sendFCM(tokens = [], payload = {}) {
         ...(image ? { image } : {}),
       },
       data,
+      // Native app (Android): show at once, with sound and the large image
+      android: {
+        priority: "high",
+        notification: {
+          sound: "default",
+          ...(image ? { imageUrl: image } : {}),
+        },
+      },
+      // Native app (iOS): mutable-content lets the app's notification extension attach the image
+      apns: {
+        payload: {
+          aps: {
+            sound: "default",
+            mutableContent: true,
+          },
+        },
+        ...(image ? { fcmOptions: { imageUrl: image } } : {}),
+      },
       webpush: {
         headers: {
           Urgency: "high",

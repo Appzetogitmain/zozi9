@@ -139,6 +139,11 @@ export const handleRazorpayWebhook = async (req, res) => {
     return res.status(400).send("Bad Request");
   } catch (error) {
     console.error("[RazorpayWebhook] Error processing webhook:", error.message);
+    // Bad signature or body is the caller's fault (401/400); only real failures return 500,
+    // which is what makes Razorpay retry the delivery
+    const status = Number(error?.statusCode) || 500;
+    if (status === 401) return res.status(401).send("Unauthorized");
+    if (status === 400) return res.status(400).send("Bad Request");
     return res.status(500).send("Internal Server Error");
   }
 };

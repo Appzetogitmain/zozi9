@@ -36,6 +36,18 @@ import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.const
 import * as logger from "./logger.js";
 
 const IDEMPOTENCY_RECORD_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_CONFLICT_RETRIES = 5;
+
+function isTransientTransactionError(error) {
+  if (!error) return false;
+  if (typeof error.hasErrorLabel === "function" && error.hasErrorLabel("TransientTransactionError")) {
+    return true;
+  }
+  if (Array.isArray(error.errorLabels) && error.errorLabels.includes("TransientTransactionError")) {
+    return true;
+  }
+  return error.code === 112 || /write conflict/i.test(String(error.message || ""));
+}
 
 function normalizePaymentMode(raw) {
   const mode = String(raw || "COD").trim().toUpperCase();
@@ -601,6 +613,20 @@ export async function placeOrderAtomic({
     return { ...resultPayload, duplicate: false };
   } catch (error) {
     await session.abortTransaction();
+
+    // Two checkouts touching the same stock at once: MongoDB aborts one with a write
+    // conflict and expects the app to retry. The retry re-reads stock, so the loser
+    // gets a proper "insufficient stock" answer instead of a server error.
+    if (isTransientTransactionError(error) && retryCount < MAX_CONFLICT_RETRIES) {
+      if (idempotencyKey) await releaseIdempotencyLock(idempotencyKey);
+      await new Promise((resolve) => setTimeout(resolve, 25 + Math.random() * 75 * (retryCount + 1)));
+      return placeOrderAtomic({
+        customerId,
+        payload: normalizedPayload,
+        idempotencyKey,
+        retryCount: retryCount + 1,
+      });
+    }
 
     if (idempotencyKey) {
       if (isRetryableError(error)) {

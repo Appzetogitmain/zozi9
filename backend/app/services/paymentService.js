@@ -762,7 +762,11 @@ export async function processRazorpayWebhook({
     throw err;
   }
 
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const secret = String(process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
+  if (!secret) {
+    // Without the secret no webhook can be trusted; fail loudly so it gets configured
+    throw new Error("RAZORPAY_WEBHOOK_SECRET is not configured");
+  }
   const expectedSignature = crypto
     .createHmac("sha256", secret)
     .update(rawBody.toString("utf8"))

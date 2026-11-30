@@ -33,7 +33,10 @@ export const getNearbySellers = async (req, res) => {
           $maxDistance: 100000, // 100km max search area for performance
         },
       },
-    }).lean();
+    })
+      // Public endpoint: shop details only, never the owner's contact or account data
+      .select("shopName address location serviceRadius shopTiming isActive")
+      .lean();
 
     // Filter based on individual service radius
     const nearbySellers = sellers.filter((seller) => {

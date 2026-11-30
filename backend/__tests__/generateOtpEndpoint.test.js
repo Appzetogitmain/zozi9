@@ -126,14 +126,12 @@ describe('POST /api/delivery/orders/:orderId/generate-otp', () => {
           deliveryPersonNearby: true
         })
       });
-      expect(mockTo).toHaveBeenCalledWith('order:ORD123456');
-      expect(mockEmit).toHaveBeenCalledWith(
+      // The OTP must reach only the customer's private room. The order room also
+      // contains the rider, who must never receive the code.
+      expect(mockTo).not.toHaveBeenCalledWith('order:ORD123456');
+      expect(mockEmit).not.toHaveBeenCalledWith(
         'delivery:otp:generated',
-        expect.objectContaining({
-          orderId: 'ORD123456',
-          otp: '1234',
-          deliveryPersonNearby: true
-        })
+        expect.objectContaining({ otp: '1234' })
       );
     });
 

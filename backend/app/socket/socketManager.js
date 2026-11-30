@@ -4,8 +4,35 @@
 import { verifySocketToken } from "./socketAuth.js";
 import mongoose from "mongoose";
 import Ticket from "../models/ticket.js";
+import Order from "../models/order.js";
 
 let _io = null;
+
+/** Whether this socket user may listen to updates for the order (public id, group id or _id) */
+async function canJoinOrderRoom(user, ref) {
+  const userId = String(user?.id || "");
+  const role = String(user?.role || "");
+  if (!userId) return false;
+  if (role === "admin") return true;
+
+  const clauses = [{ orderId: ref }, { checkoutGroupId: ref }];
+  if (mongoose.Types.ObjectId.isValid(ref)) clauses.push({ _id: ref });
+  const orders = await Order.find({ $or: clauses })
+    .select("customer seller deliveryBoy workflowStatus")
+    .limit(20)
+    .lean();
+  if (!orders.length) return false;
+
+  const same = (value) => value != null && String(value) === userId;
+  if (role === "customer" || role === "user") return orders.every((o) => same(o.customer));
+  if (role === "seller") return orders.some((o) => same(o.seller));
+  if (role === "delivery") {
+    return orders.some(
+      (o) => same(o.deliveryBoy) || (!o.deliveryBoy && o.workflowStatus === "DELIVERY_SEARCH"),
+    );
+  }
+  return false;
+}
 
 const deliverySockets = new Map();
 
@@ -52,9 +79,19 @@ export const initSocket = (io) => {
       socket.join("admin:support");
     }
 
-    socket.on("join_order", (orderId) => {
+    // Order rooms carry live status and rider location, so only the order's own
+    // customer, seller, assigned rider (or a rider offered it) and admins may join
+    socket.on("join_order", async (orderId) => {
       if (!orderId || typeof orderId !== "string") return;
-      socket.join(`order:${orderId}`);
+      const ref = orderId.trim();
+      if (!ref) return;
+      try {
+        if (await canJoinOrderRoom(socket.user, ref)) {
+          socket.join(`order:${ref}`);
+        }
+      } catch {
+        /* ignore: an unauthorised or unknown order simply isn't joined */
+      }
     });
 
     socket.on("leave_order", (orderId) => {
