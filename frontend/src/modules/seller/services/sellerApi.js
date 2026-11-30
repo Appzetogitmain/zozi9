@@ -52,6 +52,17 @@ export const sellerApi = {
     markNotificationRead: (id) => axiosInstance.put(`/notifications/${id}/read`),
     markAllNotificationsRead: () => axiosInstance.put('/notifications/mark-all-read'),
 
+    // Offer notifications to the seller's own customers
+    getPromotions: () => axiosInstance.get('/seller/promotions'),
+    sendPromotion: (data) => axiosInstance.post('/seller/promotions', data),
+    uploadPromotionImage: (file) => {
+        const form = new FormData();
+        form.append('file', file);
+        return axiosInstance.post('/media/upload', form, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+    },
+
     // Money Requests
     requestWithdrawal: (data) => axiosInstance.post('/seller/request-withdrawal', data),
 

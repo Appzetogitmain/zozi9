@@ -817,11 +817,8 @@ export const generateDeliveryOtp = async (req, res) => {
                 });
             }
             
-            // Also emit to order-specific room for clients that joined via join_order
-            const { getIO } = await import('../socket/socketManager.js');
-            const io = getIO();
-            io.to(`order:${order.orderId}`).emit('delivery:otp:generated', otpPayload);
-            io.to(`order:${order.orderId}`).emit('order:otp', otpPayload);
+            // Never emit the OTP to the order room: the rider's app is in that room, and
+            // the code must reach only the customer (it proves the rider met them)
         } catch (socketError) {
             console.error('[generateDeliveryOtp] Error emitting Socket.IO event:', socketError);
         }

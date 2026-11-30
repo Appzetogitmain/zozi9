@@ -779,9 +779,10 @@ export const getReturnDetails = async (req, res) => {
       }
     }
 
-    // Fetch active OTP if in pickup assigned status
+    // Fetch active OTP if in pickup assigned status. Only the customer (who reads it out)
+    // and admins may see it: the rider and seller must not, or the OTP proves nothing.
     let activeOtp = null;
-    if (order.returnStatus === "return_pickup_assigned") {
+    if (order.returnStatus === "return_pickup_assigned" && (isOwnerCustomer || isAdmin)) {
       const otpDoc = await OrderOtp.findOne({
         orderId: order.orderId,
         type: "return_pickup",

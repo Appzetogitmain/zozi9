@@ -15,6 +15,7 @@ import {
   HiOutlineBolt,
   HiOutlineCalendarDays,
   HiOutlineClock,
+  HiOutlineBellAlert,
 } from "react-icons/hi2";
 
 const Dashboard = React.lazy(() => import("../pages/Dashboard"));
@@ -35,6 +36,7 @@ const SellerLegalPage = React.lazy(() => import("../pages/SellerLegalPage"));
 const FlashSales = React.lazy(() => import("../pages/FlashSales"));
 const ShopTiming = React.lazy(() => import("../pages/ShopTiming"));
 const ProductExpiry = React.lazy(() => import("../pages/ProductExpiry"));
+const OfferNotifications = React.lazy(() => import("../pages/OfferNotifications"));
 
 const navItems = [
   { label: "Dashboard", path: "/seller", icon: HiOutlineSquares2X2, end: true },
@@ -43,6 +45,7 @@ const navItems = [
   { label: "Stock", path: "/seller/inventory", icon: HiOutlineArchiveBox },
   { label: "Product Expiry", path: "/seller/expiry", icon: HiOutlineCalendarDays },
   { label: "Flash Sales", path: "/seller/flash-sales", icon: HiOutlineBolt },
+  { label: "Offer Notifications", path: "/seller/offer-notifications", icon: HiOutlineBellAlert },
   { label: "Orders", path: "/seller/orders", icon: HiOutlineTruck },
   { label: "Returns", path: "/seller/returns", icon: HiOutlineArchiveBox },
   { label: "Track Orders", path: "/seller/tracking", icon: HiOutlineMapPin },
@@ -78,6 +81,7 @@ const SellerRoutes = () => {
         <Route path="/products/add" element={<AddProduct />} />
         <Route path="/inventory" element={<StockManagement />} />
         <Route path="/flash-sales" element={<FlashSales />} />
+        <Route path="/offer-notifications" element={<OfferNotifications />} />
         <Route path="/shop-timing" element={<ShopTiming />} />
         <Route path="/expiry" element={<ProductExpiry />} />
         <Route path="/orders" element={<Orders />} />

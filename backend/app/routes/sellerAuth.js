@@ -14,7 +14,8 @@ import {
     getNearbyShopStatuses,
 } from "../controller/shopTimingController.js";
 import { getSellerWalletSummaryController } from "../controller/adminFinanceController.js";
-import { verifyToken, allowRoles } from "../middleware/authMiddleware.js";
+import { verifyToken, allowRoles, requireApprovedSeller } from "../middleware/authMiddleware.js";
+import { getSellerPromotions, sendSellerPromotion } from "../controller/sellerPromotionController.js";
 import {
     authRouteRateLimiter,
     createContentLengthGuard,
@@ -78,5 +79,9 @@ router.get("/stats", verifyToken, allowRoles("seller"), getSellerStats);
 router.get("/earnings", verifyToken, allowRoles("seller"), getSellerEarnings);
 router.get("/wallet/summary", verifyToken, allowRoles("seller"), getSellerWalletSummaryController);
 router.post("/request-withdrawal", verifyToken, allowRoles("seller"), requestWithdrawal);
+
+// Offer notifications to the seller's own customers (push + in-app)
+router.get("/promotions", verifyToken, allowRoles("seller"), requireApprovedSeller, getSellerPromotions);
+router.post("/promotions", verifyToken, allowRoles("seller"), requireApprovedSeller, sendSellerPromotion);
 
 export default router;

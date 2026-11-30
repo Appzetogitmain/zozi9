@@ -2,12 +2,20 @@ import React from 'react';
 import { useRouteError, useNavigate, isRouteErrorResponse } from 'react-router-dom';
 import { ShoppingBag, RefreshCw, Home, AlertCircle } from 'lucide-react';
 import { useSettings } from '@core/context/SettingsContext';
+import { isStaleChunkError, reloadForStaleChunk } from '@core/utils/staleChunkReload';
 
 const RootErrorBoundary = () => {
     const error = useRouteError();
     const navigate = useNavigate();
     const { settings } = useSettings();
     const appName = settings?.appName || 'App';
+    const isStaleChunk = isStaleChunkError(error);
+
+    // A new version was deployed while this page was open: load it instead of showing an error
+    React.useEffect(() => {
+        if (isStaleChunk) reloadForStaleChunk();
+    }, [isStaleChunk]);
+
     console.error('Route Error:', error);
 
     let errorMessage = "An unexpected error occurred.";
@@ -18,6 +26,9 @@ const RootErrorBoundary = () => {
         errorMessage = error.statusText || error.data?.message || errorMessage;
     } else if (error instanceof Error) {
         errorMessage = error.message;
+    }
+    if (isStaleChunk) {
+        errorMessage = "A new version of the app is available. Please refresh the page.";
     }
 
     return (

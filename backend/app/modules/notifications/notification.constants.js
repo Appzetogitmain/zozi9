@@ -27,6 +27,8 @@ export const NOTIFICATION_EVENTS = Object.freeze({
   LOW_STOCK_ALERT: "LOW_STOCK_ALERT",
   PRODUCT_EXPIRING_SOON: "PRODUCT_EXPIRING_SOON",
   PRODUCT_EXPIRED: "PRODUCT_EXPIRED",
+  // An offer a seller sends to their own customers (push + in-app)
+  SELLER_PROMOTION: "SELLER_PROMOTION",
 });
 
 export const NOTIFICATION_ROLES = Object.freeze({
