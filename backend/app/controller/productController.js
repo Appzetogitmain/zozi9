@@ -1251,6 +1251,7 @@ export const getModerationProducts = async (req, res) => {
     const {
       approvalStatus = "all",
       status = "all",
+      stockStatus = "all",
       search = "",
       sellerId,
       category,
@@ -1296,10 +1297,43 @@ export const getModerationProducts = async (req, res) => {
       ];
     }
 
-    let moderatedQuery = { ...baseQuery };
+    const thresholdExpr = {
+      $cond: [
+        { $gt: [{ $ifNull: ["$lowStockAlert", 0] }, 0] },
+        "$lowStockAlert",
+        5,
+      ],
+    };
+
+    const buildStockFilter = (value) => {
+      const normalized = String(value || "all").toLowerCase();
+      if (normalized === "out") {
+        return { stock: { $lte: 0 } };
+      }
+      if (normalized === "low") {
+        return {
+          stock: { $gt: 0 },
+          $expr: { $lte: ["$stock", thresholdExpr] },
+        };
+      }
+      if (normalized === "in_stock") {
+        return {
+          $expr: { $gt: ["$stock", thresholdExpr] },
+        };
+      }
+      return {};
+    };
+
+    let stockBaseQuery = { ...baseQuery };
     const approvalFilter = buildApprovalStatusFilter(approvalStatus);
     if (Object.keys(approvalFilter).length > 0) {
-      moderatedQuery = { $and: [moderatedQuery, approvalFilter] };
+      stockBaseQuery = { $and: [stockBaseQuery, approvalFilter] };
+    }
+
+    let moderatedQuery = stockBaseQuery;
+    const stockFilter = buildStockFilter(stockStatus);
+    if (Object.keys(stockFilter).length > 0) {
+      moderatedQuery = { $and: [stockBaseQuery, stockFilter] };
     }
 
     const sortMap = {
@@ -1309,10 +1343,22 @@ export const getModerationProducts = async (req, res) => {
       "name-desc": { name: -1, createdAt: -1 },
       "price-asc": { price: 1, createdAt: -1 },
       "price-desc": { price: -1, createdAt: -1 },
+      "stock-asc": { stock: 1, createdAt: -1 },
+      "stock-desc": { stock: -1, createdAt: -1 },
     };
     const sortQuery = sortMap[String(sort || "newest").toLowerCase()] || sortMap.newest;
 
-    const [items, total, allCount, pendingCount, approvedCount, rejectedCount] =
+    const [
+      items,
+      total,
+      allCount,
+      pendingCount,
+      approvedCount,
+      rejectedCount,
+      lowStockCount,
+      outOfStockCount,
+      inStockCount,
+    ] =
       await Promise.all([
         Product.find(moderatedQuery)
           .select(
@@ -1343,6 +1389,15 @@ export const getModerationProducts = async (req, res) => {
           ...baseQuery,
           approvalStatus: PRODUCT_APPROVAL_STATUS.REJECTED,
         }),
+        Product.countDocuments({
+          $and: [stockBaseQuery, buildStockFilter("low")],
+        }),
+        Product.countDocuments({
+          $and: [stockBaseQuery, buildStockFilter("out")],
+        }),
+        Product.countDocuments({
+          $and: [stockBaseQuery, buildStockFilter("in_stock")],
+        }),
       ]);
 
     return handleResponse(res, 200, "Moderation products fetched", {
@@ -1356,6 +1411,11 @@ export const getModerationProducts = async (req, res) => {
         pending: pendingCount,
         approved: approvedCount,
         rejected: rejectedCount,
+      },
+      stockCounts: {
+        low: lowStockCount,
+        out: outOfStockCount,
+        inStock: inStockCount,
       },
     });
   } catch (error) {

@@ -13,6 +13,8 @@ import {
   ArrowUpRight,
   Plus,
   Eye,
+  Download,
+  Award,
 } from "lucide-react";
 import {
   HiOutlineTruck,
@@ -36,6 +38,7 @@ import {
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { sellerApi } from "../services/sellerApi";
+import { exportToCSV } from "@/lib/exportUtils";
 import { toast } from "sonner";
 import { useSellerOrders } from "../context/SellerOrdersContext";
 
@@ -47,6 +50,12 @@ const Dashboard = () => {
   const [statsData, setStatsData] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+
+  // Top Selling Products Report state (20 or 30)
+  const [topProducts, setTopProducts] = useState([]);
+  const [topProductsLoading, setTopProductsLoading] = useState(true);
+  const [topLimit, setTopLimit] = useState(20);
+  const [topPeriod, setTopPeriod] = useState("all");
 
   useEffect(() => {
     let cancelled = false;
@@ -68,6 +77,63 @@ const Dashboard = () => {
     fetchStats();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchTopProducts = async () => {
+      try {
+        setTopProductsLoading(true);
+        const res = await sellerApi.getTopProducts({
+          limit: topLimit,
+          period: topPeriod,
+        });
+        if (cancelled) return;
+        if (res.data?.success) {
+          const items = res.data.result?.items;
+          setTopProducts(Array.isArray(items) ? items : []);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error("Top Products Fetch Error:", error);
+          setTopProducts([]);
+        }
+      } finally {
+        if (!cancelled) setTopProductsLoading(false);
+      }
+    };
+    fetchTopProducts();
+    return () => { cancelled = true; };
+  }, [topLimit, topPeriod]);
+
+  const handleExportTopProducts = () => {
+    if (!topProducts.length) {
+      toast.info("No product sales data to export");
+      return;
+    }
+    const rows = topProducts.map((item) => ({
+      rank: item.rank,
+      name: item.name || "Unnamed Product",
+      sku: item.sku || "",
+      category: item.category || "Uncategorized",
+      orderCount: Number(item.orderCount || 0),
+      unitsSold: Number(item.unitsSold || 0),
+      totalRevenue: Number(item.totalRevenue || 0).toFixed(2),
+      stock: item.stock === null || item.stock === undefined ? "N/A" : Number(item.stock),
+      lastSoldAt: item.lastSoldAt ? new Date(item.lastSoldAt).toLocaleDateString("en-IN") : "",
+    }));
+    exportToCSV(rows, `top_${topLimit}_selling_products_${topPeriod}`, {
+      rank: "Rank",
+      name: "Product Name",
+      sku: "SKU",
+      category: "Category",
+      orderCount: "Orders",
+      unitsSold: "Units Sold",
+      totalRevenue: "Revenue (INR)",
+      stock: "Current Stock",
+      lastSoldAt: "Last Sold",
+    });
+    toast.success(`Exported top ${topProducts.length} selling product(s)`);
+  };
 
   const safeOrders = Array.isArray(ordersFromContext) ? ordersFromContext : [];
   const loadingOrStats = loading || ordersLoading;
@@ -405,6 +471,204 @@ const Dashboard = () => {
           </div>
         </Card>
       </div>
+
+      {/* Top Selling Products Report (Top 20 / 30) */}
+      <Card
+        title="Top Selling Products Report"
+        subtitle={`Best-performing ${topLimit} products by units sold`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+              {[20, 30].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setTopLimit(val)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-xs font-bold transition-all",
+                    topLimit === val
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900",
+                  )}
+                >
+                  Top {val}
+                </button>
+              ))}
+            </div>
+            <select
+              value={topPeriod}
+              onChange={(e) => setTopPeriod(e.target.value)}
+              className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none cursor-pointer"
+            >
+              <option value="all">All Time</option>
+              <option value="30d">Last 30 Days</option>
+              <option value="7d">Last 7 Days</option>
+            </select>
+            <button
+              type="button"
+              onClick={handleExportTopProducts}
+              disabled={topProductsLoading || topProducts.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-all disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+          </div>
+        }
+      >
+        {topProductsLoading ? (
+          <div className="py-12 text-center text-sm font-semibold text-slate-500">
+            Loading top selling products...
+          </div>
+        ) : topProducts.length === 0 ? (
+          <div className="py-12 text-center text-sm font-medium text-slate-500">
+            No product sales found for this period.
+          </div>
+        ) : (
+          <>
+            {/* Mobile View */}
+            <div className="md:hidden divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+              {topProducts.map((item) => {
+                const threshold = Number(item.lowStockAlert) > 0 ? Number(item.lowStockAlert) : 5;
+                const isOut = item.stock !== null && item.stock !== undefined && Number(item.stock) <= 0;
+                const isLow = item.stock !== null && item.stock !== undefined && Number(item.stock) > 0 && Number(item.stock) <= threshold;
+                return (
+                  <div key={`${item.rank}-${item.productId || item.name}`} className="py-3 flex items-center gap-3">
+                    <span
+                      className={cn(
+                        "h-7 w-7 rounded-lg flex items-center justify-center text-xs font-black shrink-0",
+                        item.rank <= 3
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-slate-100 text-slate-600",
+                      )}
+                    >
+                      #{item.rank}
+                    </span>
+                    {item.image ? (
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="h-10 w-10 rounded-lg object-cover bg-slate-100 shrink-0"
+                      />
+                    ) : (
+                      <div className="h-10 w-10 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+                        <Package className="h-4 w-4 text-slate-400" />
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">{item.name}</p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {item.category} • {item.unitsSold} sold • {item.orderCount} orders
+                      </p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-xs font-black text-brand-600">
+                          ₹{Number(item.totalRevenue || 0).toLocaleString("en-IN")}
+                        </span>
+                        {isOut ? (
+                          <Badge variant="error" className="text-[10px] px-1.5 py-0">Out of Stock</Badge>
+                        ) : isLow ? (
+                          <Badge variant="warning" className="text-[10px] px-1.5 py-0">Low: {item.stock}</Badge>
+                        ) : item.stock !== null && item.stock !== undefined ? (
+                          <span className="text-[11px] font-semibold text-slate-500">Stock: {item.stock}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop View */}
+            <div className="hidden md:block overflow-x-auto max-h-[520px] overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 bg-white z-10 border-b border-slate-100">
+                  <tr>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider w-16">Rank</th>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Product</th>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider">Category</th>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Orders</th>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Units Sold</th>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">Revenue</th>
+                    <th className="py-3 px-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-center">Stock</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-50">
+                  {topProducts.map((item) => {
+                    const threshold = Number(item.lowStockAlert) > 0 ? Number(item.lowStockAlert) : 5;
+                    const isOut = item.stock !== null && item.stock !== undefined && Number(item.stock) <= 0;
+                    const isLow = item.stock !== null && item.stock !== undefined && Number(item.stock) > 0 && Number(item.stock) <= threshold;
+                    return (
+                      <tr key={`${item.rank}-${item.productId || item.name}`} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-4">
+                          <span
+                            className={cn(
+                              "inline-flex items-center justify-center gap-0.5 h-7 min-w-[2rem] px-2 rounded-lg text-xs font-black",
+                              item.rank === 1
+                                ? "bg-amber-100 text-amber-800"
+                                : item.rank <= 3
+                                  ? "bg-indigo-50 text-indigo-700"
+                                  : "bg-slate-100 text-slate-600",
+                            )}
+                          >
+                            {item.rank === 1 && <Award className="h-3 w-3" />}
+                            #{item.rank}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                className="h-9 w-9 rounded-lg object-cover bg-slate-100 shrink-0"
+                              />
+                            ) : (
+                              <div className="h-9 w-9 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+                                <Package className="h-4 w-4 text-slate-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate max-w-[280px]">{item.name}</p>
+                              {item.sku && (
+                                <p className="text-[11px] font-mono text-slate-500 uppercase">{item.sku}</p>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+                            {item.category}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right text-sm font-medium text-slate-700">
+                          {Number(item.orderCount || 0).toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2.5 px-4 text-right text-sm font-bold text-slate-900">
+                          {Number(item.unitsSold || 0).toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2.5 px-4 text-right text-sm font-bold text-brand-600">
+                          ₹{Number(item.totalRevenue || 0).toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2.5 px-4 text-center">
+                          {item.stock === null || item.stock === undefined ? (
+                            <span className="text-xs text-slate-400">N/A</span>
+                          ) : isOut ? (
+                            <Badge variant="error" className="text-xs px-2 py-0.5">Out of Stock</Badge>
+                          ) : isLow ? (
+                            <Badge variant="warning" className="text-xs px-2 py-0.5">Low ({item.stock})</Badge>
+                          ) : (
+                            <Badge variant="success" className="text-xs px-2 py-0.5">{item.stock}</Badge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Card>
 
       {/* Recent Orders */}
       <Card

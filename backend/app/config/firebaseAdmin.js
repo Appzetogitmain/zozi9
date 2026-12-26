@@ -8,6 +8,10 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 let firebaseAdminApp = null;
+let firebaseInitError = "";
+
+/** Why push is unavailable ("" when Firebase Admin started fine) */
+export const getFirebaseInitError = () => firebaseInitError;
 
 /**
  * Accepts the service account as plain JSON, or JSON that was stringified a second
@@ -37,6 +41,7 @@ export const getFirebaseAdminApp = () => {
   const json = process.env.FIREBASE_SERVICE_ACCOUNT;
   const databaseURL = process.env.FIREBASE_DATABASE_URL;
   if (!json) {
+    firebaseInitError = "FIREBASE_SERVICE_ACCOUNT is not set on this server";
     return null;
   }
 
@@ -49,8 +54,10 @@ export const getFirebaseAdminApp = () => {
       config.databaseURL = databaseURL;
     }
     firebaseAdminApp = admin.initializeApp(config);
+    firebaseInitError = "";
     return firebaseAdminApp;
   } catch (e) {
+    firebaseInitError = `FIREBASE_SERVICE_ACCOUNT is invalid: ${e.message}`;
     console.warn("[Firebase] Init skipped:", e.message);
     return null;
   }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { adminApi } from '../services/adminApi';
-import { Users, UserPlus, Shield, Mail, Eye, EyeOff } from 'lucide-react';
+import { Users, UserPlus, Shield, Mail, Eye, EyeOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 const AdminUsersManagement = () => {
@@ -21,6 +21,7 @@ const AdminUsersManagement = () => {
     const [showRoleSuggestions, setShowRoleSuggestions] = useState(false);
     const [inviting, setInviting] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+    const [deletingId, setDeletingId] = useState(null);
 
     useEffect(() => {
         fetchData();
@@ -57,6 +58,24 @@ const AdminUsersManagement = () => {
             }
         } catch (error) {
             toast.error(error.response?.data?.message || 'Failed to update status');
+        }
+    };
+
+    const handleDeleteAdmin = async (user) => {
+        if (!window.confirm(`Are you sure you want to delete ${user.name || user.email}?`)) {
+            return;
+        }
+        setDeletingId(user._id);
+        try {
+            const res = await adminApi.deleteAdmin(user._id);
+            if (res.data?.success) {
+                toast.success(res.data.message || 'Admin deleted successfully');
+                fetchData();
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to delete admin');
+        } finally {
+            setDeletingId(null);
         }
     };
 
@@ -194,13 +213,26 @@ const AdminUsersManagement = () => {
                                     )}
                                 </td>
                                 <td className="p-4">
-                                    {!user.isSuperAdmin && user.isVerified && (
-                                        <button
-                                            onClick={() => handleToggleStatus(user._id)}
-                                            className={`text-xs px-3 py-1.5 rounded-md transition font-medium border ${user.isActive !== false ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100' : 'bg-green-50 text-green-600 border-green-200 hover:bg-green-100'}`}
-                                        >
-                                            {user.isActive !== false ? 'Deactivate' : 'Activate'}
-                                        </button>
+                                    {!user.isSuperAdmin && (
+                                        <div className="flex items-center gap-2">
+                                            {user.isVerified && (
+                                                <button
+                                                    onClick={() => handleToggleStatus(user._id)}
+                                                    className={`text-xs px-3 py-1.5 rounded-md transition font-medium border ${user.isActive !== false ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100' : 'bg-green-50 text-green-600 border-green-200 hover:bg-green-100'}`}
+                                                >
+                                                    {user.isActive !== false ? 'Deactivate' : 'Activate'}
+                                                </button>
+                                            )}
+                                            <button
+                                                onClick={() => handleDeleteAdmin(user)}
+                                                disabled={deletingId === user._id}
+                                                className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-md transition font-medium border bg-white text-red-600 border-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 disabled:opacity-50"
+                                                title="Delete admin"
+                                            >
+                                                <Trash2 size={14} />
+                                                {deletingId === user._id ? 'Deleting...' : 'Delete'}
+                                            </button>
+                                        </div>
                                     )}
                                 </td>
                             </tr>

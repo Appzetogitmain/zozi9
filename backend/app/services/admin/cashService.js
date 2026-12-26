@@ -1,6 +1,9 @@
 import Delivery from "../../models/delivery.js";
+import Order from "../../models/order.js";
 import Transaction from "../../models/transaction.js";
 import Notification from "../../models/notification.js";
+import { reconcileCodCash } from "../finance/orderFinanceService.js";
+import { roundCurrency } from "../../utils/money.js";
 
 export async function getDeliveryCashBalancesData({ page, limit, skip }) {
   const ridersPipeline = [
@@ -176,8 +179,9 @@ export async function getDeliveryCashBalancesData({ page, limit, skip }) {
   };
 }
 
-export async function settleRiderCashEntry({ riderId, amount, method }) {
-  if (!riderId || !amount || amount <= 0) {
+export async function settleRiderCashEntry({ riderId, amount, method, actorId = null }) {
+  const settleAmountTotal = roundCurrency(amount || 0);
+  if (!riderId || !Number.isFinite(Number(amount)) || settleAmountTotal <= 0) {
     throw new Error("Missing riderId or invalid amount");
   }
 
@@ -186,21 +190,64 @@ export async function settleRiderCashEntry({ riderId, amount, method }) {
     return null;
   }
 
+  // Reconcile matching collected COD orders oldest-first so Wallet.cashInHand,
+  // Admin wallet, ledger entries, and order codPendingAmount stay in sync.
+  const pendingCodOrders = await Order.find({
+    deliveryBoy: rider._id,
+    paymentMode: "COD",
+    status: { $ne: "cancelled" },
+    orderStatus: { $ne: "cancelled" },
+    "financeFlags.codMarkedCollected": true,
+    "paymentBreakdown.codPendingAmount": { $gt: 0 },
+  })
+    .select("_id orderId paymentBreakdown.codPendingAmount")
+    .sort({ createdAt: 1 })
+    .lean();
+
+  let remaining = settleAmountTotal;
+  const reconciledOrders = [];
+
+  for (const order of pendingCodOrders) {
+    if (remaining <= 0) break;
+    const orderPending = roundCurrency(order?.paymentBreakdown?.codPendingAmount || 0);
+    if (orderPending <= 0) continue;
+
+    const chunk = roundCurrency(Math.min(orderPending, remaining));
+    await reconcileCodCash(order._id, chunk, rider._id, {
+      actorId,
+      metadata: {
+        source: "admin_cash_collection_hub",
+        initiatedBy: "admin",
+        method: method || "Cash",
+      },
+    });
+
+    remaining = roundCurrency(remaining - chunk);
+    reconciledOrders.push({ orderId: order.orderId, amount: chunk });
+  }
+
+  const settlementMethod = method || "Cash";
   const settlement = await Transaction.create({
     user: riderId,
     userModel: "Delivery",
     type: "Cash Settlement",
-    amount: -Math.abs(amount),
+    amount: -Math.abs(settleAmountTotal),
     status: "Settled",
-    reference: `CSH-SET-${Date.now()}`,
-    notes: `Method: ${method || "Cash"}`,
+    reference: `CSH-SET-${rider._id}-${Date.now()}`,
+    meta: {
+      source: "admin_cash_collection_hub",
+      method: settlementMethod,
+      orders: reconciledOrders.map((item) => item.orderId),
+      reconciledAmount: roundCurrency(settleAmountTotal - remaining),
+      unreconciledAmount: remaining,
+    },
   });
 
   await Notification.create({
     recipient: riderId,
     recipientModel: "Delivery",
     title: "Cash Settled",
-    message: `Admin has collected \u20B9${amount} cash from you. Your balance is updated.`,
+    message: `Admin has collected \u20B9${settleAmountTotal} cash from you. Your balance is updated.`,
     type: "payment",
     data: { transactionId: settlement._id },
   });
@@ -247,7 +294,10 @@ export async function getCashSettlementHistoryData({ page, limit, skip }) {
     rider: entry.user?.name || "Unknown Rider",
     amount: Math.abs(entry.amount),
     date: entry.createdAt,
-    method: entry.notes?.replace("Method: ", "") || "Cash Submission",
+    method:
+      entry.meta?.method ||
+      entry.notes?.replace("Method: ", "") ||
+      "Cash Submission",
     status: "completed",
   }));
 

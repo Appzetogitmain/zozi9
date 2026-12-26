@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useToast } from '@shared/components/ui/Toast';
+import { exportToCSV } from '@/lib/exportUtils';
 import Modal from '@shared/components/ui/Modal';
 import { motion } from 'framer-motion';
 
@@ -176,7 +177,27 @@ const SellerDetail = () => {
                                                 className="pl-9 pr-4 py-2 bg-slate-50 border-none rounded-xl text-xs font-bold w-40 outline-none ring-1 ring-transparent focus:ring-primary/20"
                                             />
                                         </div>
-                                        <button className="p-2 bg-slate-50 rounded-xl text-slate-500 hover:text-primary transition-colors">
+                                        <button
+                                            onClick={() => {
+                                                const rows = [
+                                                    { id: '#ORD-9912', customer: 'Aarav Patel', status: 'delivered', amount: 850, date: 'Today, 11:30 AM' },
+                                                    { id: '#ORD-9884', customer: 'Ishani Roy', status: 'processing', amount: 1240, date: 'Today, 09:15 AM' },
+                                                    { id: '#ORD-9821', customer: 'Kabir Singh', status: 'delivered', amount: 450, date: 'Yesterday' },
+                                                    { id: '#ORD-9750', customer: 'Priya Verma', status: 'cancelled', amount: 2100, date: 'Yesterday' },
+                                                    { id: '#ORD-9690', customer: 'Rohan Mehra', status: 'delivered', amount: 150, date: '14 Feb' },
+                                                ];
+                                                exportToCSV(rows, `seller_orders_${seller.id || 'store'}`, {
+                                                    id: 'Order ID',
+                                                    customer: 'Customer',
+                                                    status: 'Status',
+                                                    amount: 'Amount (INR)',
+                                                    date: 'Date',
+                                                });
+                                                showToast('Seller orders exported to CSV', 'success');
+                                            }}
+                                            title="Export orders CSV"
+                                            className="p-2 bg-slate-50 rounded-xl text-slate-500 hover:text-primary transition-colors"
+                                        >
                                             <Download className="h-4 w-4" />
                                         </button>
                                     </div>

@@ -7,6 +7,7 @@ export const adminApi = {
     verifyOtp: (data) => axiosInstance.post('/admin/verify-otp', data),
     setupPassword: (data) => axiosInstance.post('/admin/setup-password', data),
     toggleAdminStatus: (id) => axiosInstance.put(`/admin/users/${id}/toggle-status`),
+    deleteAdmin: (id) => axiosInstance.delete(`/admin/users/${id}`),
     
     // Roles
     getRoles: () => axiosInstance.get('/admin/roles'),
@@ -27,6 +28,8 @@ export const adminApi = {
     getPendingSellers: (params) => axiosInstance.get('/admin/sellers/pending', { params }),
     approveSeller: (id) => axiosInstance.patch(`/admin/sellers/approve/${id}`),
     rejectSeller: (id, data) => axiosInstance.delete(`/admin/sellers/reject/${id}`, { data }),
+    toggleSellerStatus: (id) => axiosInstance.patch(`/admin/sellers/${id}/toggle-status`),
+    deleteSeller: (id) => axiosInstance.delete(`/admin/sellers/${id}`),
     getAdminWalletData: (params) => axiosInstance.get('/admin/wallet-data', { params }),
     getReports: () => axiosInstance.get('/admin/reports'),
     getProfile: () => axiosInstance.get('/admin/profile'),

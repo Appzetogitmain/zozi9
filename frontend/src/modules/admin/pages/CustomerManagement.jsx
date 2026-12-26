@@ -20,6 +20,7 @@ import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import Pagination from '@shared/components/ui/Pagination';
 import { adminApi } from '../services/adminApi';
+import { exportToCSV } from '@/lib/exportUtils';
 import { toast } from 'sonner';
 
 const CustomerManagement = () => {
@@ -95,11 +96,41 @@ const CustomerManagement = () => {
     }, [customers, searchTerm, filterStatus]);
 
     const handleExport = () => {
+        if (!filteredCustomers.length) {
+            toast.info('No customers to export');
+            return;
+        }
         setIsExporting(true);
-        setTimeout(() => {
+        try {
+            const rows = filteredCustomers.map((c) => ({
+                id: c.id || c._id || '',
+                name: c.name || '',
+                email: c.email || '',
+                phone: c.phone || '',
+                totalOrders: Number(c.totalOrders || 0),
+                totalSpent: Number(c.totalSpent || 0),
+                status: c.status || '',
+                joinedDate: c.joinedDate ? new Date(c.joinedDate).toLocaleDateString('en-IN') : '',
+                lastOrderDate: c.lastOrderDate ? new Date(c.lastOrderDate).toLocaleDateString('en-IN') : '',
+            }));
+            exportToCSV(rows, 'customers', {
+                id: 'Customer ID',
+                name: 'Name',
+                email: 'Email',
+                phone: 'Phone',
+                totalOrders: 'Total Orders',
+                totalSpent: 'Total Spend (INR)',
+                status: 'Status',
+                joinedDate: 'Joined Date',
+                lastOrderDate: 'Last Order Date',
+            });
+            toast.success(`Exported ${rows.length} customer(s)`);
+        } catch (error) {
+            console.error('Customer export failed:', error);
+            toast.error('Failed to export customers');
+        } finally {
             setIsExporting(false);
-            toast.success('Customer database exported successfully!');
-        }, 1500);
+        }
     };
 
     const getTimeAgo = (date) => {

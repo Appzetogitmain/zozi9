@@ -21,7 +21,13 @@ import {
     Pencil,
     Trash2,
     Eye,
-    X
+    X,
+    FileText,
+    ExternalLink,
+    Landmark,
+    CheckCircle2,
+    AlertCircle,
+    ShieldAlert
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -63,16 +69,26 @@ const ActiveDeliveryBoys = () => {
                 id: r._id,
                 name: r.name,
                 phone: r.phone,
-                email: r.email,
+                email: r.email || '',
+                address: r.address || '',
+                avatar: r.profileImage || '',
                 status: r.isOnline ? 'available' : 'offline',
-                vehicle: r.vehicleType,
+                isVerified: Boolean(r.isVerified),
+                vehicle: r.vehicleType || 'N/A',
                 vehicleNum: r.vehicleNumber || 'N/A',
+                drivingLicenseNumber: r.drivingLicenseNumber || '',
+                accountHolder: r.accountHolder || '',
+                accountNumber: r.accountNumber || '',
+                ifsc: r.ifsc || '',
+                documents: r.documents || {},
+                emergencyContacts: Array.isArray(r.emergencyContacts) ? r.emergencyContacts : [],
                 rating: 4.5, // Mock rating for now
                 totalOrders: 0, // Mock total orders
                 todayEarnings: 0, // Mock earnings
                 location: r.currentArea || 'Unknown',
-                lastSync: 'Now',
-                joinDate: new Date(r.createdAt).toLocaleDateString()
+                lastSync: r.lastLocationAt ? new Date(r.lastLocationAt).toLocaleString() : 'N/A',
+                lastLogin: r.lastLogin ? new Date(r.lastLogin).toLocaleString() : 'N/A',
+                joinDate: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : 'N/A'
             }));
 
             setRiders(mappedRiders);
@@ -363,7 +379,36 @@ return (
 
         {/* Profile Detail Modal */}
         <AnimatePresence>
-            {viewingRider && (
+            {viewingRider && (() => {
+                const docLabels = {
+                    aadhar: 'Aadhaar Card',
+                    pan: 'PAN Card',
+                    drivingLicense: 'Driving License',
+                };
+                const rawDocs = viewingRider.documents && typeof viewingRider.documents === 'object'
+                    ? viewingRider.documents
+                    : {};
+                const docKeys = [
+                    'aadhar',
+                    'pan',
+                    'drivingLicense',
+                    ...Object.keys(rawDocs).filter((k) => !docLabels[k] && rawDocs[k]),
+                ];
+                const idProofs = docKeys.map((key) => {
+                    const value = String(rawDocs[key] || '').trim();
+                    const isUrl = /^https?:\/\//i.test(value);
+                    const isPdf = isUrl && /\.pdf(\?|$)/i.test(value);
+                    return {
+                        key,
+                        label: docLabels[key] || key.replace(/([A-Z])/g, ' $1').trim(),
+                        value,
+                        isUrl,
+                        isPdf,
+                        isImage: isUrl && !isPdf,
+                    };
+                });
+
+                return (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
                     <motion.div
                         initial={{ opacity: 0 }}
@@ -376,59 +421,203 @@ return (
                         initial={{ opacity: 0, scale: 0.9, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.9, y: 20 }}
-                        className="w-full max-w-2xl relative z-10 bg-white rounded-2xl shadow-2xl overflow-hidden"
+                        className="w-full max-w-3xl max-h-[90vh] overflow-y-auto relative z-10 bg-white rounded-2xl shadow-2xl"
                     >
-                        <div className="p-10">
-                            <div className="flex justify-between items-start mb-10">
-                                <div className="flex gap-6">
-                                    <img 
-                                       src={viewingRider.avatar && !viewingRider.avatar.includes('emoji') && !viewingRider.avatar.includes('avatar') ? viewingRider.avatar : "https://cdn-icons-png.flaticon.com/512/149/149071.png"} 
-                                       alt="" 
-                                       className="h-24 w-24 rounded-xl bg-gray-100 ring-4 ring-slate-50 shadow-2xl object-cover" 
+                        <div className="p-6 sm:p-8 space-y-6">
+                            {/* Header */}
+                            <div className="flex justify-between items-start gap-4">
+                                <div className="flex gap-5 items-center">
+                                    <img
+                                        src={viewingRider.avatar && !viewingRider.avatar.includes('emoji') && !viewingRider.avatar.includes('avatar') ? viewingRider.avatar : "https://cdn-icons-png.flaticon.com/512/149/149071.png"}
+                                        alt={viewingRider.name}
+                                        className="h-20 w-20 sm:h-24 sm:w-24 rounded-xl bg-gray-100 ring-4 ring-slate-50 shadow-xl object-cover shrink-0"
                                     />
                                     <div>
                                         <h2 className="ds-h1">{viewingRider.name}</h2>
-                                        <div className="flex items-center gap-3 mt-2">
+                                        <div className="flex flex-wrap items-center gap-2 mt-2">
                                             <Badge variant={viewingRider.status === 'available' ? 'success' : viewingRider.status === 'busy' ? 'warning' : 'neutral'} className="uppercase font-black text-xs px-3">
                                                 {viewingRider.status}
                                             </Badge>
-                                            <span className="text-xs font-bold text-slate-500">Rider ID: RD-00{viewingRider.id.slice(1)}</span>
+                                            <Badge variant={viewingRider.isVerified ? 'success' : 'warning'} className="uppercase font-black text-xs px-3 inline-flex items-center gap-1">
+                                                {viewingRider.isVerified ? <CheckCircle2 className="h-3 w-3" /> : <AlertCircle className="h-3 w-3" />}
+                                                {viewingRider.isVerified ? 'Verified' : 'Unverified'}
+                                            </Badge>
+                                            <span className="text-xs font-bold text-slate-500">Rider ID: RD-00{String(viewingRider.id || '').slice(1)}</span>
                                         </div>
                                     </div>
                                 </div>
-                                <button onClick={() => setViewingRider(null)} className="p-3 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all">
+                                <button onClick={() => setViewingRider(null)} className="p-2.5 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all shrink-0">
                                     <XCircle className="h-6 w-6 text-slate-500" />
                                 </button>
                             </div>
 
-                            <div className="grid grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+                            {/* Personal & Vehicle Details */}
+                            <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 p-5 bg-slate-50 rounded-2xl">
                                 <div className="space-y-1">
-                                    <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Contact Number</p>
-                                    <p className="text-sm font-bold text-slate-900">{viewingRider.phone}</p>
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Contact Number</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.phone || 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Email Address</p>
-                                    <p className="text-sm font-bold text-slate-900">{viewingRider.email}</p>
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Email Address</p>
+                                    <p className="text-sm font-bold text-slate-900 break-all">{viewingRider.email || 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Fleet Partner Since</p>
-                                    <p className="text-sm font-bold text-slate-900">{viewingRider.joinDate}</p>
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Fleet Partner Since</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.joinDate || 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Vehicle Assigned</p>
-                                    <p className="text-sm font-bold text-slate-900">{viewingRider.vehicle}</p>
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Vehicle Assigned</p>
+                                    <p className="text-sm font-bold text-slate-900 capitalize">{viewingRider.vehicle || 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Registration No.</p>
-                                    <p className="text-sm font-bold text-slate-900">{viewingRider.vehicleNum}</p>
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Registration No.</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.vehicleNum || 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Last Synced Area</p>
-                                    <p className="text-sm font-bold text-slate-900">{viewingRider.location}</p>
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Driving License No.</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.drivingLicenseNumber || 'N/A'}</p>
+                                </div>
+                                <div className="space-y-1">
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Last Synced Area</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.location || 'Unknown'}</p>
+                                </div>
+                                <div className="space-y-1">
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Last Login</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.lastLogin || 'N/A'}</p>
+                                </div>
+                                <div className="space-y-1 col-span-2 lg:col-span-3">
+                                    <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Address</p>
+                                    <p className="text-sm font-bold text-slate-900">{viewingRider.address || 'N/A'}</p>
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-slate-50 rounded-xl">
+                            {/* ID Proofs & Documents */}
+                            <div className="space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-xs font-black text-slate-700 uppercase tracking-widest flex items-center gap-2">
+                                        <FileText className="h-4 w-4 text-primary" />
+                                        ID Proofs & Documents
+                                    </h3>
+                                    <span className="text-xs font-bold text-slate-500">
+                                        {idProofs.filter((d) => Boolean(d.value)).length} / {idProofs.length} uploaded
+                                    </span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                    {idProofs.map((doc) => (
+                                        <div
+                                            key={doc.key}
+                                            className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col"
+                                        >
+                                            <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                                                <span className="text-xs font-black text-slate-700 truncate">{doc.label}</span>
+                                                <span className={cn(
+                                                    "text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0",
+                                                    doc.value ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-500"
+                                                )}>
+                                                    {doc.value ? 'Uploaded' : 'Missing'}
+                                                </span>
+                                            </div>
+                                            {doc.isImage ? (
+                                                <a
+                                                    href={doc.value}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="block relative group bg-slate-100 h-36 overflow-hidden"
+                                                >
+                                                    <img
+                                                        src={doc.value}
+                                                        alt={doc.label}
+                                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                                    />
+                                                    <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 transition-colors flex items-center justify-center">
+                                                        <span className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-slate-900 text-xs font-bold shadow">
+                                                            <ExternalLink className="h-3.5 w-3.5" />
+                                                            View
+                                                        </span>
+                                                    </div>
+                                                </a>
+                                            ) : doc.isPdf ? (
+                                                <a
+                                                    href={doc.value}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="h-36 flex flex-col items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 transition-colors p-4 text-center"
+                                                >
+                                                    <FileText className="h-8 w-8 text-rose-500" />
+                                                    <span className="text-xs font-bold text-slate-700">PDF Document</span>
+                                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+                                                        <ExternalLink className="h-3 w-3" />
+                                                        Open PDF
+                                                    </span>
+                                                </a>
+                                            ) : doc.value ? (
+                                                <div className="h-36 flex items-center justify-center p-4 bg-slate-50 text-center">
+                                                    <p className="text-xs font-bold text-slate-700 break-all">{doc.value}</p>
+                                                </div>
+                                            ) : (
+                                                <div className="h-36 flex flex-col items-center justify-center gap-1.5 bg-slate-50/70 p-4 text-center">
+                                                    <AlertCircle className="h-6 w-6 text-slate-300" />
+                                                    <p className="text-xs font-semibold text-slate-400">Not uploaded</p>
+                                                </div>
+                                            )}
+                                            {doc.isUrl && (
+                                                <a
+                                                    href={doc.value}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="px-3.5 py-2 border-t border-slate-100 text-xs font-bold text-primary hover:bg-slate-50 flex items-center justify-center gap-1.5 transition-colors"
+                                                >
+                                                    <ExternalLink className="h-3.5 w-3.5" />
+                                                    Open Full Size
+                                                </a>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Bank Details */}
+                            <div className="space-y-3">
+                                <h3 className="text-xs font-black text-slate-700 uppercase tracking-widest flex items-center gap-2">
+                                    <Landmark className="h-4 w-4 text-primary" />
+                                    Bank Details
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-slate-50 rounded-2xl">
+                                    <div className="space-y-1">
+                                        <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Account Holder</p>
+                                        <p className="text-sm font-bold text-slate-900">{viewingRider.accountHolder || 'N/A'}</p>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Account Number</p>
+                                        <p className="text-sm font-bold text-slate-900 font-mono">{viewingRider.accountNumber || 'N/A'}</p>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="text-[11px] font-black text-slate-500 uppercase tracking-widest">IFSC Code</p>
+                                        <p className="text-sm font-bold text-slate-900 font-mono">{viewingRider.ifsc || 'N/A'}</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Emergency Contacts */}
+                            {viewingRider.emergencyContacts?.length > 0 && (
+                                <div className="space-y-3">
+                                    <h3 className="text-xs font-black text-slate-700 uppercase tracking-widest flex items-center gap-2">
+                                        <ShieldAlert className="h-4 w-4 text-amber-600" />
+                                        Emergency Contacts
+                                    </h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {viewingRider.emergencyContacts.map((contact, idx) => (
+                                            <div key={contact.id || idx} className="p-3.5 bg-amber-50/60 border border-amber-100 rounded-xl flex items-center justify-between gap-3">
+                                                <span className="text-xs font-bold text-slate-900">{contact.name || 'N/A'}</span>
+                                                <span className="text-xs font-bold text-slate-700">{contact.phone || 'N/A'}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Metrics */}
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 p-5 bg-slate-50 rounded-xl">
                                 <div className="text-center">
                                     <p className="text-xs font-black text-slate-500 uppercase mb-1">Lifetime Rating</p>
                                     <div className="flex justify-center items-center gap-1">
@@ -450,18 +639,22 @@ return (
                                 </div>
                             </div>
 
-                            <div className="mt-8 flex gap-4">
-                                <button className="flex-1 py-4 bg-slate-900 text-white rounded-2xl font-black text-xs font-bold uppercase tracking-widest shadow-xl active:scale-95 transition-all">
+                            <div className="flex gap-4">
+                                <button className="flex-1 py-4 bg-slate-900 text-white rounded-2xl text-xs font-bold uppercase tracking-widest shadow-xl active:scale-95 transition-all">
                                     Send Message
                                 </button>
-                                <button className="px-6 py-4 bg-rose-50 text-rose-600 rounded-2xl font-black text-xs font-bold uppercase tracking-widest hover:bg-rose-100 transition-all active:scale-95">
+                                <button
+                                    onClick={() => handleAction('delete', viewingRider)}
+                                    className="px-6 py-4 bg-rose-50 text-rose-600 rounded-2xl text-xs font-bold uppercase tracking-widest hover:bg-rose-100 transition-all active:scale-95"
+                                >
                                     DEACTIVATE
                                 </button>
                             </div>
                         </div>
                     </motion.div>
                 </div>
-            )}
+                );
+            })()}
         </AnimatePresence>
 
         {/* Onboard / Edit Modal */}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { adminApi } from '../services/adminApi';
+import { exportToCSV } from '@/lib/exportUtils';
 import Card from '@shared/components/ui/Card';
 import Badge from '@shared/components/ui/Badge';
 import {
@@ -114,7 +115,26 @@ const CustomerDetail = () => {
     };
 
     const handleExportCSV = () => {
-        showToast('Archive export initiated. CSV will be ready shortly.', 'info');
+        if (!safeOrders.length) {
+            showToast('No orders to export for this customer', 'info');
+            return;
+        }
+        const rows = safeOrders.map((o) => ({
+            id: o.id || '',
+            date: o.date ? new Date(o.date).toLocaleString('en-IN') : '',
+            itemsCount: Number(o.itemsCount || 0),
+            amount: Number(o.amount || 0),
+            status: o.status || '',
+        }));
+        const safeName = String(customer?.name || id || 'customer').replace(/[^a-z0-9_-]/gi, '_');
+        exportToCSV(rows, `customer_orders_${safeName}`, {
+            id: 'Order ID',
+            date: 'Date',
+            itemsCount: 'Items',
+            amount: 'Amount (INR)',
+            status: 'Status',
+        });
+        showToast(`Exported ${rows.length} order(s) to CSV`, 'success');
     };
 
 

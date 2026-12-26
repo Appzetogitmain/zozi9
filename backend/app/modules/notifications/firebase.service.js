@@ -1,5 +1,5 @@
 import admin from "firebase-admin";
-import { getFirebaseAdminApp } from "../../config/firebaseAdmin.js";
+import { getFirebaseAdminApp, getFirebaseInitError } from "../../config/firebaseAdmin.js";
 
 const MAX_FCM_MULTICAST_TOKENS = 500;
 
@@ -31,7 +31,10 @@ function chunkArray(input = [], size = MAX_FCM_MULTICAST_TOKENS) {
 function getMessagingClient() {
   const app = getFirebaseAdminApp();
   if (!app) {
-    const err = new Error("Firebase Admin is not configured for push notifications");
+    const reason = getFirebaseInitError();
+    const err = new Error(
+      `Firebase Admin is not configured for push notifications${reason ? `: ${reason}` : ""}`,
+    );
     err.code = "fcm/not-configured";
     throw err;
   }

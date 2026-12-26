@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import Pagination from '@shared/components/ui/Pagination';
 import { adminApi } from "../services/adminApi";
+import { exportToCSV } from "@/lib/exportUtils";
 import { toast } from "sonner";
 
 const WithdrawalRequests = () => {
@@ -145,6 +146,36 @@ const WithdrawalRequests = () => {
         }
     };
 
+    const handleExportAll = () => {
+        const formatRow = (req, roleLabel) => ({
+            type: roleLabel,
+            reference: req.reference || req._id || '',
+            requester: req.user?.shopName || req.user?.name || 'Unknown',
+            phone: req.user?.phone || '',
+            amount: Math.abs(Number(req.amount || 0)),
+            status: req.status || '',
+            date: req.createdAt ? new Date(req.createdAt).toLocaleString('en-IN') : '',
+        });
+        const rows = [
+            ...(Array.isArray(sellerRequests) ? sellerRequests.map((r) => formatRow(r, 'Seller')) : []),
+            ...(Array.isArray(deliveryRequests) ? deliveryRequests.map((r) => formatRow(r, 'Delivery Partner')) : []),
+        ];
+        if (!rows.length) {
+            toast.info('No withdrawal requests to export');
+            return;
+        }
+        exportToCSV(rows, 'withdrawal_requests', {
+            type: 'Requester Type',
+            reference: 'Transaction ID',
+            requester: 'Requester Name',
+            phone: 'Phone',
+            amount: 'Amount (INR)',
+            status: 'Status',
+            date: 'Requested Date',
+        });
+        toast.success(`Exported ${rows.length} withdrawal request(s)`);
+    };
+
     return (
         <div className="ds-section-spacing animate-in fade-in slide-in-from-bottom-4 duration-700">
             {/* Header Section */}
@@ -163,7 +194,10 @@ const WithdrawalRequests = () => {
                     >
                         <RotateCw className={cn("h-4 w-4", loading && "animate-spin")} />
                     </button>
-                    <button className="flex items-center gap-2 px-4 py-2.5 bg-white ring-1 ring-slate-200 text-slate-600 rounded-2xl text-xs font-bold hover:bg-slate-50 transition-all shadow-sm">
+                    <button
+                        onClick={handleExportAll}
+                        className="flex items-center gap-2 px-4 py-2.5 bg-white ring-1 ring-slate-200 text-slate-600 rounded-2xl text-xs font-bold hover:bg-slate-50 transition-all shadow-sm"
+                    >
                         <Download className="h-4 w-4" />
                         EXPORT ALL
                     </button>

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Pagination from '@shared/components/ui/Pagination';
 import { adminApi } from '../services/adminApi';
+import { exportToCSV } from '@/lib/exportUtils';
 import { toast } from 'sonner';
 import Card from '@shared/components/ui/Card';
 import Badge from '@shared/components/ui/Badge';
@@ -162,6 +163,64 @@ const CashCollection = () => {
         }
     };
 
+    const handleExportLedger = () => {
+        if (activeTab === 'history') {
+            if (!filteredHistory.length) {
+                toast.info('No settlement history to export');
+                return;
+            }
+            const rows = filteredHistory.map((h) => ({
+                id: h.id || '',
+                rider: h.rider || '',
+                amount: Number(h.amount || 0),
+                method: h.method || 'Cash Submission',
+                status: h.status || 'completed',
+                date: h.date ? new Date(h.date).toLocaleString('en-IN') : '',
+            }));
+            exportToCSV(rows, 'cash_settlement_history', {
+                id: 'Reference ID',
+                rider: 'Rider',
+                amount: 'Amount (INR)',
+                method: 'Method',
+                status: 'Status',
+                date: 'Date',
+            });
+            toast.success('Settlement history exported');
+            return;
+        }
+
+        if (!filteredRiders.length) {
+            toast.info('No rider cash balances to export');
+            return;
+        }
+        const rows = filteredRiders.map((r) => ({
+            id: r.id || '',
+            name: r.name || '',
+            phone: r.phone || '',
+            currentCash: Number(r.currentCash || 0),
+            limit: Number(r.limit || 5000),
+            status: r.status || '',
+            pendingOrders: Number(r.pendingOrders || 0),
+            totalOrders: Number(r.totalOrders || 0),
+            lastSettlement:
+                r.lastSettlement && r.lastSettlement !== 'Never'
+                    ? new Date(r.lastSettlement).toLocaleString('en-IN')
+                    : 'Never',
+        }));
+        exportToCSV(rows, 'rider_cash_balances', {
+            id: 'Rider ID',
+            name: 'Rider Name',
+            phone: 'Phone',
+            currentCash: 'Cash In Hand (INR)',
+            limit: 'Limit (INR)',
+            status: 'Status',
+            pendingOrders: 'Pending COD Orders',
+            totalOrders: 'Delivered Orders',
+            lastSettlement: 'Last Settlement',
+        });
+        toast.success('Cash ledger exported');
+    };
+
     return (
         <div className="ds-section-spacing animate-in fade-in slide-in-from-bottom-4 duration-700 pb-12 pt-6 relative z-10">
             {/* Header Section */}
@@ -176,7 +235,10 @@ const CashCollection = () => {
                     <p className="ds-description mt-1">Manage physical cash collected by delivery partners and track settlements.</p>
                 </div>
                 <div className="flex items-center gap-3">
-                    <button className="flex items-center gap-2 px-5 py-3 bg-white ring-1 ring-slate-200 text-slate-700 rounded-2xl text-xs font-bold hover:bg-slate-50 transition-all shadow-sm">
+                    <button
+                        onClick={handleExportLedger}
+                        className="flex items-center gap-2 px-5 py-3 bg-white ring-1 ring-slate-200 text-slate-700 rounded-2xl text-xs font-bold hover:bg-slate-50 transition-all shadow-sm"
+                    >
                         <Download className="h-4 w-4" />
                         EXPORT LEDGER
                     </button>

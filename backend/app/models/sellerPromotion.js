@@ -28,6 +28,8 @@ const sellerPromotionSchema = new mongoose.Schema(
     delivered: { type: Number, default: 0 },
     failed: { type: Number, default: 0 },
     completedAt: { type: Date, default: null },
+    // Most common delivery error when nobody received it (raw text, for admins/logs)
+    failureReason: { type: String, default: "" },
   },
   { timestamps: true },
 );
