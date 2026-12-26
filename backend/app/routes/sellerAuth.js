@@ -6,7 +6,7 @@ import {
     verifySellerSignupOtp,
 } from "../controller/sellerAuthController.js";
 import { getSellerProfile, updateSellerProfile, requestWithdrawal, getNearbySellers } from "../controller/sellerController.js";
-import { getSellerStats, getSellerEarnings } from "../controller/sellerStatsController.js";
+import { getSellerStats, getSellerEarnings, getSellerTopProducts } from "../controller/sellerStatsController.js";
 import {
     getTiming,
     updateHours,
@@ -76,6 +76,7 @@ router.put(
 
 // Analytics & Financials
 router.get("/stats", verifyToken, allowRoles("seller"), getSellerStats);
+router.get("/top-products", verifyToken, allowRoles("seller"), getSellerTopProducts);
 router.get("/earnings", verifyToken, allowRoles("seller"), getSellerEarnings);
 router.get("/wallet/summary", verifyToken, allowRoles("seller"), getSellerWalletSummaryController);
 router.post("/request-withdrawal", verifyToken, allowRoles("seller"), requestWithdrawal);

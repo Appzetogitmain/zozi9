@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Card from '@shared/components/ui/Card';
 import Badge from '@shared/components/ui/Badge';
 import { adminApi } from '../services/adminApi';
@@ -40,16 +41,27 @@ const ProductManagement = () => {
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
 
+    const [searchParams, setSearchParams] = useSearchParams();
+    const initialStockStatus = ['low', 'out', 'in_stock'].includes(searchParams.get('stockStatus'))
+        ? searchParams.get('stockStatus')
+        : 'all';
+
     const [searchTerm, setSearchTerm] = useState('');
     const [filterCategory, setFilterCategory] = useState('all');
     const [filterStatus, setFilterStatus] = useState('all'); // Added filterStatus
     const [filterApprovalStatus, setFilterApprovalStatus] = useState('all');
+    const [filterStockStatus, setFilterStockStatus] = useState(initialStockStatus);
     const [sortBy, setSortBy] = useState('newest');
     const [moderationCounts, setModerationCounts] = useState({
         all: 0,
         pending: 0,
         approved: 0,
         rejected: 0,
+    });
+    const [stockCounts, setStockCounts] = useState({
+        low: 0,
+        out: 0,
+        inStock: 0,
     });
     const [moderatingActionId, setModeratingActionId] = useState('');
 
@@ -111,6 +123,7 @@ const ProductManagement = () => {
             if (filterCategory !== 'all') params.category = filterCategory;
             if (filterStatus !== 'all') params.status = filterStatus;
             if (filterApprovalStatus !== 'all') params.approvalStatus = filterApprovalStatus;
+            if (filterStockStatus !== 'all') params.stockStatus = filterStockStatus;
             if (sortBy) params.sort = sortBy;
 
             const response = await adminApi.getProductModerationList(params);
@@ -126,6 +139,11 @@ const ProductManagement = () => {
                     approved: Number(payload?.counts?.approved || 0),
                     rejected: Number(payload?.counts?.rejected || 0),
                 });
+                setStockCounts({
+                    low: Number(payload?.stockCounts?.low || 0),
+                    out: Number(payload?.stockCounts?.out || 0),
+                    inStock: Number(payload?.stockCounts?.inStock || 0),
+                });
             }
         } catch (error) {
             toast.error('Failed to fetch products');
@@ -139,11 +157,28 @@ const ProductManagement = () => {
     }, []);
 
     useEffect(() => {
+        const paramValue = searchParams.get('stockStatus');
+        const normalized = ['low', 'out', 'in_stock'].includes(paramValue) ? paramValue : 'all';
+        setFilterStockStatus((prev) => (prev === normalized ? prev : normalized));
+    }, [searchParams]);
+
+    useEffect(() => {
         const timer = setTimeout(() => {
             fetchProducts(1);
         }, 500); // Debounce search
         return () => clearTimeout(timer);
-    }, [searchTerm, filterCategory, filterStatus, filterApprovalStatus, sortBy, pageSize]);
+    }, [searchTerm, filterCategory, filterStatus, filterApprovalStatus, filterStockStatus, sortBy, pageSize]);
+
+    const handleStockFilterChange = (nextStatus) => {
+        setFilterStockStatus(nextStatus);
+        const nextParams = new URLSearchParams(searchParams);
+        if (nextStatus === 'all') {
+            nextParams.delete('stockStatus');
+        } else {
+            nextParams.set('stockStatus', nextStatus);
+        }
+        setSearchParams(nextParams, { replace: true });
+    };
 
     const handleSave = async () => {
         if (!editingItem) {
@@ -346,16 +381,22 @@ const ProductManagement = () => {
     };
 
     const productsList = Array.isArray(products) ? products : [];
+    const getLowStockThreshold = (product) => {
+        const threshold = Number(product?.lowStockAlert);
+        return Number.isFinite(threshold) && threshold > 0 ? threshold : 5;
+    };
     const stats = useMemo(() => ({
-        total: total,
-        lowStock: productsList.filter(p => p.stock > 0 && p.stock <= 10).length,
-        outOfStock: productsList.filter(p => p.stock === 0).length,
+        total: moderationCounts.all || total,
+        lowStock: stockCounts.low,
+        outOfStock: stockCounts.out,
+        inStock: stockCounts.inStock,
         active: productsList.filter(p => p.status === 'active').length
-    }), [productsList, total]);
+    }), [productsList, total, moderationCounts.all, stockCounts]);
 
-    const StatusBadge = ({ status, stock }) => {
-        if (stock === 0) return <Badge variant="error" className="text-xs px-1.5 py-0">Out of Stock</Badge>;
-        if (stock <= 10) return <Badge variant="warning" className="text-xs px-1.5 py-0">Low Stock</Badge>;
+    const StatusBadge = ({ status, stock, lowStockAlert }) => {
+        const threshold = Number(lowStockAlert) > 0 ? Number(lowStockAlert) : 5;
+        if (stock <= 0) return <Badge variant="error" className="text-xs px-1.5 py-0">Out of Stock</Badge>;
+        if (stock <= threshold) return <Badge variant="warning" className="text-xs px-1.5 py-0">Low Stock</Badge>;
         if (status === 'active') return <Badge variant="success" className="text-xs px-1.5 py-0">Active</Badge>;
         return <Badge variant="gray" className="text-xs px-1.5 py-0">Draft</Badge>;
     };
@@ -387,12 +428,26 @@ const ProductManagement = () => {
             {/* Quick Stats */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                    { label: 'All Items', val: stats.total, icon: HiOutlineCube, color: 'text-brand-600', bg: 'bg-brand-50' },
-                    { label: 'Active Items', val: stats.active, icon: HiOutlineCheckCircle, color: 'text-brand-600', bg: 'bg-brand-50' },
-                    { label: 'Low Stock', val: stats.lowStock, icon: HiOutlineExclamationCircle, color: 'text-amber-600', bg: 'bg-amber-50' },
-                    { label: 'Out of Stock', val: stats.outOfStock, icon: HiOutlineArchiveBox, color: 'text-rose-600', bg: 'bg-rose-50' }
+                    { label: 'All Items', val: stats.total, icon: HiOutlineCube, color: 'text-brand-600', bg: 'bg-brand-50', stockFilter: 'all' },
+                    { label: 'In Stock', val: stats.inStock, icon: HiOutlineCheckCircle, color: 'text-brand-600', bg: 'bg-brand-50', stockFilter: 'in_stock' },
+                    { label: 'Low Stock', val: stats.lowStock, icon: HiOutlineExclamationCircle, color: 'text-amber-600', bg: 'bg-amber-50', stockFilter: 'low' },
+                    { label: 'Out of Stock', val: stats.outOfStock, icon: HiOutlineArchiveBox, color: 'text-rose-600', bg: 'bg-rose-50', stockFilter: 'out' }
                 ].map((stat, i) => (
-                    <Card key={i} className="border-none shadow-sm ring-1 ring-slate-100 p-4 relative overflow-hidden group">
+                    <Card
+                        key={i}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleStockFilterChange(stat.stockFilter)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') handleStockFilterChange(stat.stockFilter);
+                        }}
+                        className={cn(
+                            "border-none shadow-sm ring-1 p-4 relative overflow-hidden group cursor-pointer transition-all",
+                            filterStockStatus === stat.stockFilter
+                                ? "ring-2 ring-slate-900 bg-slate-50/70"
+                                : "ring-slate-100 hover:ring-slate-300"
+                        )}
+                    >
                         <div className="flex items-center gap-3">
                             <div className={cn("h-10 w-10 rounded-xl flex items-center justify-center transition-transform group-hover:scale-110 duration-300", stat.bg, stat.color)}>
                                 <stat.icon className="h-5 w-5" />
@@ -407,27 +462,51 @@ const ProductManagement = () => {
             </div>
 
             <Card className="border-none shadow-sm ring-1 ring-slate-100 p-3 bg-white/60 backdrop-blur-xl">
-                <div className="flex flex-wrap gap-2">
-                    {[
-                        { key: 'all', label: 'All', count: moderationCounts.all },
-                        { key: 'approved', label: 'Approved', count: moderationCounts.approved },
-                        { key: 'pending', label: 'Pending Approval', count: moderationCounts.pending },
-                        { key: 'rejected', label: 'Rejected', count: moderationCounts.rejected },
-                    ].map((item) => (
-                        <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => setFilterApprovalStatus(item.key)}
-                            className={cn(
-                                "rounded-xl px-4 py-2 text-xs font-bold transition-all",
-                                filterApprovalStatus === item.key
-                                    ? "bg-slate-900 text-white"
-                                    : "bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50"
-                            )}
-                        >
-                            {item.label} ({item.count})
-                        </button>
-                    ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-2">
+                        {[
+                            { key: 'all', label: 'All', count: moderationCounts.all },
+                            { key: 'approved', label: 'Approved', count: moderationCounts.approved },
+                            { key: 'pending', label: 'Pending Approval', count: moderationCounts.pending },
+                            { key: 'rejected', label: 'Rejected', count: moderationCounts.rejected },
+                        ].map((item) => (
+                            <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => setFilterApprovalStatus(item.key)}
+                                className={cn(
+                                    "rounded-xl px-4 py-2 text-xs font-bold transition-all",
+                                    filterApprovalStatus === item.key
+                                        ? "bg-slate-900 text-white"
+                                        : "bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50"
+                                )}
+                            >
+                                {item.label} ({item.count})
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {[
+                            { key: 'all', label: 'All Stock', activeClass: 'bg-slate-900 text-white' },
+                            { key: 'low', label: `Low Stock (${stockCounts.low})`, activeClass: 'bg-amber-500 text-white' },
+                            { key: 'out', label: `Out of Stock (${stockCounts.out})`, activeClass: 'bg-rose-600 text-white' },
+                            { key: 'in_stock', label: `In Stock (${stockCounts.inStock})`, activeClass: 'bg-emerald-600 text-white' },
+                        ].map((item) => (
+                            <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => handleStockFilterChange(item.key)}
+                                className={cn(
+                                    "rounded-xl px-3.5 py-2 text-xs font-bold transition-all",
+                                    filterStockStatus === item.key
+                                        ? item.activeClass
+                                        : "bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50"
+                                )}
+                            >
+                                {item.label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
             </Card>
 
@@ -616,7 +695,7 @@ const ProductManagement = () => {
                                     {/* Status Column */}
                                     <td className="px-4 py-5 text-center align-middle whitespace-nowrap">
                                         <div className="flex flex-col items-center gap-1">
-                                            <StatusBadge status={p.status} stock={p.stock} />
+                                            <StatusBadge status={p.status} stock={p.stock} lowStockAlert={getLowStockThreshold(p)} />
                                             <ApprovalBadge approvalStatus={p.approvalStatus} />
                                         </div>
                                     </td>

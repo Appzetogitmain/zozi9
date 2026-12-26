@@ -309,3 +309,31 @@ export const toggleAdminStatus = async (req, res) => {
     return handleResponse(res, 500, error.message);
   }
 };
+
+export const deleteAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (String(req.user.id) === String(id)) {
+      return handleResponse(res, 400, "You cannot delete your own account");
+    }
+
+    const admin = await Admin.findById(id);
+    if (!admin) {
+      return handleResponse(res, 404, "Admin not found");
+    }
+
+    if (admin.isSuperAdmin) {
+      return handleResponse(res, 403, "Cannot delete a Super Admin account");
+    }
+
+    await Admin.findByIdAndDelete(id);
+
+    return handleResponse(res, 200, "Admin deleted successfully");
+  } catch (error) {
+    if (error.name === "CastError") {
+      return handleResponse(res, 400, "Invalid admin ID");
+    }
+    return handleResponse(res, 500, error.message);
+  }
+};

@@ -18,6 +18,9 @@ import {
   HiOutlineClock,
   HiOutlineArrowPath,
   HiOutlineDocumentText,
+  HiOutlinePower,
+  HiOutlineTrash,
+  HiOutlineEllipsisVertical,
 } from "react-icons/hi2";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
@@ -106,6 +109,7 @@ const ActiveSellers = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("recent");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -117,6 +121,59 @@ const ActiveSellers = () => {
   const [refreshTick, setRefreshTick] = useState(0);
   const [selectedSeller, setSelectedSeller] = useState(null);
   const [timingSeller, setTimingSeller] = useState(null);
+  const [busySellerId, setBusySellerId] = useState(null);
+  const [actionMenu, setActionMenu] = useState(null);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!actionMenu) return undefined;
+
+    const handleOutsideClick = (event) => {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target) &&
+        !event.target.closest("[data-seller-menu-trigger]")
+      ) {
+        setActionMenu(null);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setActionMenu(null);
+    };
+    const handleViewportChange = () => setActionMenu(null);
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleViewportChange, true);
+    window.addEventListener("resize", handleViewportChange);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleViewportChange, true);
+      window.removeEventListener("resize", handleViewportChange);
+    };
+  }, [actionMenu]);
+
+  const handleToggleActionMenu = (event, seller) => {
+    event.stopPropagation();
+    if (actionMenu?.seller?.id === seller.id) {
+      setActionMenu(null);
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 208;
+    const menuHeight = 196;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < menuHeight + 12 && rect.top > menuHeight;
+
+    setActionMenu({
+      seller,
+      top: openUpward ? rect.top - menuHeight - 6 : rect.bottom + 6,
+      left: Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12)),
+    });
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -129,7 +186,7 @@ const ActiveSellers = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [categoryFilter, sortBy, pageSize]);
+  }, [categoryFilter, statusFilter, sortBy, pageSize]);
 
   useEffect(() => {
     const currentSeq = ++requestSeq.current;
@@ -142,6 +199,7 @@ const ActiveSellers = () => {
         const response = await adminApi.getActiveSellers({
           q: debouncedSearch || undefined,
           category: categoryFilter !== "all" ? categoryFilter : undefined,
+          status: statusFilter !== "all" ? statusFilter : undefined,
           sort: sortBy,
           page,
           limit: pageSize,
@@ -183,7 +241,74 @@ const ActiveSellers = () => {
     };
 
     loadSellers();
-  }, [debouncedSearch, categoryFilter, sortBy, page, pageSize, refreshTick]);
+  }, [debouncedSearch, categoryFilter, statusFilter, sortBy, page, pageSize, refreshTick]);
+
+  const handleToggleSellerStatus = async (seller) => {
+    const sellerId = seller?.id;
+    if (!sellerId) return;
+
+    const currentlyActive = seller.isActive !== false && seller.status === "active";
+    const actionLabel = currentlyActive ? "deactivate" : "activate";
+    if (!window.confirm(`Are you sure you want to ${actionLabel} "${seller.shopName}"?`)) {
+      return;
+    }
+
+    setBusySellerId(sellerId);
+    try {
+      const res = await adminApi.toggleSellerStatus(sellerId);
+      const result = res.data?.result;
+      if (res.data?.success) {
+        toast.success(
+          res.data.message || `Seller ${result?.isActive ? "activated" : "deactivated"}`,
+        );
+        if (selectedSeller?.id === sellerId && result) {
+          setSelectedSeller((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  isActive: result.isActive,
+                  status: result.status,
+                }
+              : prev,
+          );
+        }
+        setRefreshTick((value) => value + 1);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || `Failed to ${actionLabel} seller`);
+    } finally {
+      setBusySellerId(null);
+    }
+  };
+
+  const handleDeleteSeller = async (seller) => {
+    const sellerId = seller?.id;
+    if (!sellerId) return;
+
+    if (
+      !window.confirm(
+        `Are you sure you want to permanently delete "${seller.shopName}"? Their products will be marked inactive and historical orders will be preserved.`,
+      )
+    ) {
+      return;
+    }
+
+    setBusySellerId(sellerId);
+    try {
+      const res = await adminApi.deleteSeller(sellerId);
+      if (res.data?.success) {
+        toast.success(res.data.message || "Seller deleted successfully");
+        if (selectedSeller?.id === sellerId) {
+          setSelectedSeller(null);
+        }
+        setRefreshTick((value) => value + 1);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to delete seller");
+    } finally {
+      setBusySellerId(null);
+    }
+  };
 
   const summaryCards = useMemo(
     () => [
@@ -296,7 +421,17 @@ const ActiveSellers = () => {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full lg:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 w-full lg:w-auto">
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className="px-4 py-3 bg-white ring-1 ring-slate-200 rounded-2xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+
             <select
               value={categoryFilter}
               onChange={(event) => setCategoryFilter(event.target.value)}
@@ -457,10 +592,10 @@ const ActiveSellers = () => {
                       <div className="flex flex-col gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge
-                            variant="success"
+                            variant={seller.status === "active" ? "success" : "danger"}
                             className="w-fit text-[8px] font-black uppercase tracking-widest"
                           >
-                            Active
+                            {seller.status === "active" ? "Active" : "Inactive"}
                           </Badge>
                           {seller.shopStatus && (
                             <span
@@ -494,20 +629,22 @@ const ActiveSellers = () => {
                     </td>
 
                     <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end">
                         <button
-                          onClick={() => setTimingSeller(seller)}
-                          className="px-4 py-2.5 bg-white text-slate-700 ring-1 ring-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all flex items-center gap-2"
+                          type="button"
+                          data-seller-menu-trigger="true"
+                          onClick={(event) => handleToggleActionMenu(event, seller)}
+                          disabled={busySellerId === seller.id}
+                          aria-label={`Actions for ${seller.shopName}`}
+                          aria-expanded={actionMenu?.seller?.id === seller.id}
+                          className={cn(
+                            "h-9 w-9 inline-flex items-center justify-center rounded-xl transition-all ring-1 disabled:opacity-50",
+                            actionMenu?.seller?.id === seller.id
+                              ? "bg-slate-900 text-white ring-slate-900 shadow-md"
+                              : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50 hover:text-slate-900",
+                          )}
                         >
-                          <HiOutlineClock className="h-3.5 w-3.5" />
-                          SHOP HOURS
-                        </button>
-                        <button
-                          onClick={() => setSelectedSeller(seller)}
-                          className="px-4 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2"
-                        >
-                          <HiOutlineEye className="h-3.5 w-3.5" />
-                          VIEW PROFILE
+                          <HiOutlineEllipsisVertical className="h-5 w-5" />
                         </button>
                       </div>
                     </td>
@@ -582,10 +719,10 @@ const ActiveSellers = () => {
                     </p>
                     <div className="mt-2 flex items-center gap-2">
                       <Badge
-                        variant="success"
+                        variant={selectedSeller.status === "active" ? "success" : "danger"}
                         className="text-[8px] font-black uppercase tracking-widest"
                       >
-                        Active
+                        {selectedSeller.status === "active" ? "Active" : "Inactive"}
                       </Badge>
                       <Badge
                         variant="primary"
@@ -716,7 +853,28 @@ const ActiveSellers = () => {
                     </div>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-end gap-3">
+                  <div className="mt-6 flex items-center justify-end gap-3 flex-wrap">
+                    <button
+                      onClick={() => handleToggleSellerStatus(selectedSeller)}
+                      disabled={busySellerId === selectedSeller.id}
+                      className={cn(
+                        "px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ring-1 disabled:opacity-50",
+                        selectedSeller.status === "active"
+                          ? "bg-amber-50 text-amber-700 ring-amber-200 hover:bg-amber-100"
+                          : "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100",
+                      )}
+                    >
+                      <HiOutlinePower className="h-4 w-4" />
+                      {selectedSeller.status === "active" ? "Deactivate Seller" : "Activate Seller"}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteSeller(selectedSeller)}
+                      disabled={busySellerId === selectedSeller.id}
+                      className="px-4 py-2.5 bg-rose-50 text-rose-600 ring-1 ring-rose-200 rounded-xl text-xs font-bold hover:bg-rose-600 hover:text-white hover:ring-rose-600 transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <HiOutlineTrash className="h-4 w-4" />
+                      Delete Seller
+                    </button>
                     <button
                       onClick={() => setSelectedSeller(null)}
                       className="px-4 py-2.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-200 transition-all"
@@ -752,6 +910,75 @@ const ActiveSellers = () => {
           />
         )}
       </Modal>
+
+      <AnimatePresence>
+        {actionMenu?.seller && (
+          <motion.div
+            ref={menuRef}
+            initial={{ opacity: 0, scale: 0.96, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -4 }}
+            transition={{ duration: 0.14 }}
+            style={{ top: actionMenu.top, left: actionMenu.left }}
+            className="fixed z-[110] w-52 rounded-2xl bg-white p-1.5 shadow-2xl ring-1 ring-slate-200"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionMenu.seller;
+                setActionMenu(null);
+                setSelectedSeller(target);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <HiOutlineEye className="h-4 w-4 text-slate-500" />
+              View Profile
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionMenu.seller;
+                setActionMenu(null);
+                setTimingSeller(target);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <HiOutlineClock className="h-4 w-4 text-slate-500" />
+              Shop Hours
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionMenu.seller;
+                setActionMenu(null);
+                handleToggleSellerStatus(target);
+              }}
+              className={cn(
+                "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors",
+                actionMenu.seller.status === "active"
+                  ? "text-amber-700 hover:bg-amber-50"
+                  : "text-emerald-700 hover:bg-emerald-50",
+              )}
+            >
+              <HiOutlinePower className="h-4 w-4" />
+              {actionMenu.seller.status === "active" ? "Deactivate" : "Activate"}
+            </button>
+            <div className="my-1 border-t border-slate-100" />
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionMenu.seller;
+                setActionMenu(null);
+                handleDeleteSeller(target);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors"
+            >
+              <HiOutlineTrash className="h-4 w-4" />
+              Delete
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

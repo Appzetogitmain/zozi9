@@ -87,6 +87,19 @@ async function deliverPromotion(promotionId, notificationIds) {
     // deliverNotificationById resolves even when a user has no working token, so count real sends
     const delivered = await Notification.countDocuments({ _id: { $in: notificationIds }, status: "sent" });
     const failed = notificationIds.length - delivered;
+    let failureReason = "";
+    if (failed > 0) {
+      const [top] = await Notification.aggregate([
+        { $match: { _id: { $in: notificationIds }, status: "failed" } },
+        { $group: { _id: "$failureReason", n: { $sum: 1 } } },
+        { $sort: { n: -1 } },
+        { $limit: 1 },
+      ]);
+      failureReason = String(top?._id || "");
+      if (delivered === 0) {
+        logger.warn("Seller promotion reached no one", { promotionId: String(promotionId), failureReason });
+      }
+    }
     await SellerPromotion.updateOne(
       { _id: promotionId },
       {
@@ -94,6 +107,7 @@ async function deliverPromotion(promotionId, notificationIds) {
           status: delivered > 0 || notificationIds.length === 0 ? "sent" : "failed",
           delivered,
           failed,
+          failureReason,
           completedAt: new Date(),
         },
       },

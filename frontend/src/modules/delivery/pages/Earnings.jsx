@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import Button from "@/shared/components/ui/Button";
 import Card from "@/shared/components/ui/Card";
 import { deliveryApi } from "../services/deliveryApi";
+import { exportToCSV } from "@/lib/exportUtils";
 
 const Earnings = () => {
   const [activeTab, setActiveTab] = useState("weekly");
@@ -79,13 +80,43 @@ const Earnings = () => {
     );
   }
 
+  const handleExportEarnings = () => {
+    const txns = Array.isArray(earningsData.recentTransactions)
+      ? earningsData.recentTransactions
+      : [];
+    if (!txns.length) {
+      toast.info("No earnings transactions to export");
+      return;
+    }
+    const rows = txns.map((txn) => ({
+      id: txn.id || txn._id || "",
+      type: txn.type || "",
+      amount: Number(txn.amount || 0),
+      status: txn.status || "",
+      date: txn.date || (txn.createdAt ? new Date(txn.createdAt).toLocaleString("en-IN") : ""),
+    }));
+    exportToCSV(rows, `rider_earnings_${activeTab}`, {
+      id: "Transaction ID",
+      type: "Type",
+      amount: "Amount (INR)",
+      status: "Status",
+      date: "Date",
+    });
+    toast.success("Earnings report downloaded");
+  };
+
   return (
     <div className="bg-gray-50/50 min-h-screen pb-24">
       {/* Header */}
       <div className="bg-white shadow-sm p-6 sticky top-0 z-30">
         <div className="flex justify-between items-center mb-4">
           <h1 className="ds-h2 text-gray-900">My Earnings</h1>
-          <Button variant="ghost" size="icon">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleExportEarnings}
+            aria-label="Export earnings CSV"
+          >
             <Download size={20} className="text-gray-600" />
           </Button>
         </div>

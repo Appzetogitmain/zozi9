@@ -8,6 +8,7 @@ import {
     setupAdminPassword,
     getAdmins,
     toggleAdminStatus,
+    deleteAdmin,
 } from "../controller/adminAuthController.js";
 import { getProductSales } from "../controller/adminReportController.js";
 import {
@@ -32,6 +33,8 @@ import {
     getPendingSellers,
     approveSellerApplication,
     rejectSellerApplication,
+    toggleSellerStatus,
+    deleteSeller,
     getSellerWithdrawals,
     getDeliveryWithdrawals,
     updateWithdrawalStatus,
@@ -83,6 +86,7 @@ router.post("/invite", verifyToken, requireSuperAdmin, inviteAdmin);
 router.post("/verify-otp", authRouteRateLimiter, smallAdminPayload, verifyAdminOtp);
 router.post("/setup-password", authRouteRateLimiter, smallAdminPayload, setupAdminPassword);
 router.put("/users/:id/toggle-status", verifyToken, requireSuperAdmin, toggleAdminStatus);
+router.delete("/users/:id", verifyToken, requireSuperAdmin, deleteAdmin);
 
 // Profile routes
 router.get(
@@ -189,6 +193,8 @@ router.put("/sellers/:id/shop-timing", verifyToken, allowRoles("admin"), updateS
 router.patch("/sellers/:id/shop-timing/status", verifyToken, allowRoles("admin"), updateShopOpenStateForSeller);
 router.patch("/sellers/approve/:id", verifyToken, allowRoles("admin"), approveSellerApplication);
 router.delete("/sellers/reject/:id", verifyToken, allowRoles("admin"), rejectSellerApplication);
+router.patch("/sellers/:id/toggle-status", verifyToken, allowRoles("admin"), toggleSellerStatus);
+router.delete("/sellers/:id", verifyToken, allowRoles("admin"), deleteSeller);
 
 router.get(
     "/delivery-partners",

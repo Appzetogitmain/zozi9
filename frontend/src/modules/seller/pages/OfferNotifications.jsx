@@ -24,6 +24,14 @@ const STATUS_STYLES = {
   failed: "bg-rose-50 text-rose-700",
 };
 
+// Turns the server's delivery error into something a seller can act on
+const explainFailure = (reason = "") => {
+  if (/not configured/i.test(reason)) return "Push notifications are not set up on the server yet. Please contact the admin.";
+  if (/no active push tokens/i.test(reason)) return "These customers have turned off or lost notifications on their devices.";
+  if (/failed to deliver|all notification sends failed/i.test(reason)) return "These customers' devices are no longer registered for notifications.";
+  return reason ? "Could not reach customers' devices. Please try again later." : "";
+};
+
 const formatDateTime = (value) =>
   value
     ? new Date(value).toLocaleString("en-IN", {
@@ -370,6 +378,9 @@ const OfferNotifications = () => {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-900">{item.title}</p>
                   <p className="truncate text-xs text-slate-500">{item.message}</p>
+                  {item.status === "failed" && explainFailure(item.failureReason) && (
+                    <p className="mt-0.5 text-[11px] font-medium text-rose-600">{explainFailure(item.failureReason)}</p>
+                  )}
                   <p className="mt-0.5 text-[11px] text-slate-400">
                     {formatDateTime(item.createdAt)} · Opens {item.linkType === "product" ? item.product?.name || "a product" : LINK_OPTIONS.find((o) => o.id === item.linkType)?.label.toLowerCase()}
                   </p>

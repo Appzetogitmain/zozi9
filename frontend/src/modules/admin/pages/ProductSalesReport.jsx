@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Download, TrendingUp, Search, Calendar, FileText, Package } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminApi } from '../services/adminApi';
+import { exportToCSV } from '@/lib/exportUtils';
 
 const ProductSalesReport = () => {
     const [reports, setReports] = useState([]);
@@ -47,27 +48,20 @@ const ProductSalesReport = () => {
             return;
         }
 
-        const headers = ["Product Name", "Category", "Quantity Sold", "Total Revenue"];
-        const csvRows = [headers.join(",")];
+        const rows = reports.map((item) => ({
+            productName: item.productName || 'Unknown',
+            category: item.category?.name || 'N/A',
+            totalQuantity: Number(item.totalQuantity || 0),
+            totalRevenue: Number(item.totalRevenue || 0).toFixed(2),
+        }));
 
-        for (const item of reports) {
-            const values = [
-                `"${item.productName?.replace(/"/g, '""') || 'Unknown'}"`,
-                `"${item.category?.name || 'N/A'}"`,
-                item.totalQuantity,
-                item.totalRevenue.toFixed(2)
-            ];
-            csvRows.push(values.join(","));
-        }
-
-        const csvContent = "data:text/csv;charset=utf-8," + csvRows.join("\n");
-        const encodedUri = encodeURI(csvContent);
-        const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        link.setAttribute("download", `Product_Sales_${statusType}_${new Date().toISOString().split('T')[0]}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        exportToCSV(rows, `Product_Sales_${statusType}`, {
+            productName: 'Product Name',
+            category: 'Category',
+            totalQuantity: 'Quantity Sold',
+            totalRevenue: 'Total Revenue',
+        });
+        toast.success('Product sales report exported');
     };
 
     const filteredReports = reports.filter(item => 

@@ -15,6 +15,7 @@ import {
     HiOutlineBolt
 } from 'react-icons/hi2';
 import { useToast } from '@shared/components/ui/Toast';
+import { exportToCSV } from '@/lib/exportUtils';
 import {
     AreaChart,
     Area,
@@ -39,10 +40,23 @@ const AdvancedAnalytics = () => {
 
     // Mock functions
     const handleDownloadReport = () => {
-        showToast(`Preparing ${timeRange} performance report...`, 'info');
-        setTimeout(() => {
-            showToast('Report downloaded successfully', 'success');
-        }, 2000);
+        if (!salesData.length) {
+            showToast('No analytics data to export', 'info');
+            return;
+        }
+        const rows = salesData.map((row) => ({
+            timeRange,
+            period: row.name,
+            revenue: Number(row.revenue || 0),
+            orders: Number(row.orders || 0),
+        }));
+        exportToCSV(rows, `analytics_report_${timeRange}`, {
+            timeRange: 'Time Range',
+            period: 'Period',
+            revenue: 'Revenue (INR)',
+            orders: 'Orders',
+        });
+        showToast('Report downloaded successfully', 'success');
     };
 
     const handleViewSegmentation = () => {

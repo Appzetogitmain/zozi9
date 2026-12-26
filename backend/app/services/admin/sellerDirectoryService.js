@@ -268,12 +268,23 @@ export async function getSellerLocationsData({
 export async function getActiveSellersData({
   q = "",
   category = "all",
+  status = "all",
   sort = "recent",
   page,
   limit,
   skip,
 }) {
-  const baseQuery = { isVerified: true, isActive: true };
+  const normalizedStatus = String(status || "all").trim().toLowerCase();
+  const verifiedQuery = { isVerified: true };
+  const activeOnlyQuery = { isVerified: true, isActive: true };
+
+  let baseQuery = verifiedQuery;
+  if (normalizedStatus === "active") {
+    baseQuery = activeOnlyQuery;
+  } else if (normalizedStatus === "inactive") {
+    baseQuery = { isVerified: true, isActive: false };
+  }
+
   const filters = [baseQuery];
 
   if (category && category !== "all") {
@@ -299,11 +310,14 @@ export async function getActiveSellersData({
 
   const query = filters.length > 1 ? { $and: filters } : baseQuery;
 
-  const [sellers, totalActiveCount, allActiveSellers] = await Promise.all([
+  const [sellers, totalActiveCount, allActiveSellers, allVerifiedCategories] = await Promise.all([
     Seller.find(query).lean(),
-    Seller.countDocuments(baseQuery),
-    Seller.find(baseQuery)
+    Seller.countDocuments(activeOnlyQuery),
+    Seller.find(activeOnlyQuery)
       .select("_id createdAt category")
+      .lean(),
+    Seller.find(verifiedQuery)
+      .select("category")
       .lean(),
   ]);
 
@@ -414,7 +428,8 @@ export async function getActiveSellersData({
       email: seller.email || "",
       phone: seller.phone || "",
       category: seller.category || "General",
-      status: seller.isVerified && seller.isActive ? "active" : "inactive",
+      status: seller.isVerified && seller.isActive !== false ? "active" : "inactive",
+      isActive: seller.isActive !== false,
       verificationStatus: seller.isVerified ? "verified" : "unverified",
       shopStatus: computeShopStatus(seller),
       joinedAt,
@@ -478,7 +493,7 @@ export async function getActiveSellersData({
 
   const uniqueCategories = [
     ...new Set(
-      allActiveSellers
+      allVerifiedCategories
         .map((seller) => seller.category)
         .filter(Boolean)
         .map((value) => String(value).trim()),
@@ -511,4 +526,38 @@ export async function getSellerOptions() {
     .select("_id shopName name email phone")
     .sort({ shopName: 1 })
     .lean();
+}
+
+export async function toggleSellerStatusById(sellerId) {
+  const seller = await Seller.findById(sellerId);
+  if (!seller) {
+    return null;
+  }
+
+  seller.isActive = seller.isActive === false;
+  await seller.save();
+
+  return {
+    id: String(seller._id),
+    shopName: seller.shopName || "Unnamed Store",
+    isActive: seller.isActive,
+    status: seller.isVerified && seller.isActive ? "active" : "inactive",
+  };
+}
+
+export async function deleteSellerById(sellerId) {
+  const seller = await Seller.findByIdAndDelete(sellerId);
+  if (!seller) {
+    return null;
+  }
+
+  await Product.updateMany(
+    { sellerId: seller._id },
+    { $set: { status: "inactive" } },
+  );
+
+  return {
+    id: String(seller._id),
+    shopName: seller.shopName || "Unnamed Store",
+  };
 }

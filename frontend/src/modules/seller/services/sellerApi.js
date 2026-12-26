@@ -35,6 +35,7 @@ export const sellerApi = {
 
     // Others
     getStats: (range) => axiosInstance.get('/seller/stats', { params: { range } }),
+    getTopProducts: (params) => axiosInstance.get('/seller/top-products', { params }),
     getOrders: (params) => axiosInstance.get('/orders/seller-orders', { params }),
     updateOrderStatus: (orderId, data) => axiosInstance.put(`/orders/status/${orderId}`, data),
     processToDelivery: (orderId) => axiosInstance.post(`/orders/${orderId}/process-delivery`),

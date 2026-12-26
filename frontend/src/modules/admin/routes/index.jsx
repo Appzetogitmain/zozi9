@@ -136,6 +136,7 @@ const navItems = [
     color: "amber",
     children: [
       { label: "All Products", path: "/admin/products" },
+      { label: "Low Stock", path: "/admin/products?stockStatus=low" },
       { label: "Product Expiry", path: "/admin/product-expiry" },
     ],
   },
@@ -342,6 +343,7 @@ const AdminRoutes = () => {
           element={<PendingDeliveryBoys />}
         />
         <Route path="/tracking" element={<FleetTracking />} />
+        <Route path="/delivery/settings" element={<BillingCharges />} />
         <Route path="/delivery-funds" element={<DeliveryFunds />} />
         <Route path="/wallet" element={<AdminWallet />} />
         <Route path="/withdrawals" element={<WithdrawalRequests />} />
@@ -359,7 +361,7 @@ const AdminRoutes = () => {
         <Route path="/time-slots" element={<TimeSlotsManagement />} />
         <Route path="/legal" element={<AdminLegalPages />} />
         <Route path="/careers" element={<CareersManagement />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     </DashboardLayout>
   );

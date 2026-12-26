@@ -400,3 +400,145 @@ export const getSellerEarnings = async (req, res) => {
         return handleResponse(res, 500, error.message);
     }
 };
+
+/* ===============================
+   GET SELLER TOP SELLING PRODUCTS (20-30 REPORT)
+================================ */
+export const getSellerTopProducts = async (req, res) => {
+    try {
+        const sellerId = req.user.id;
+        const sellerOid = new mongoose.Types.ObjectId(sellerId);
+
+        const rawLimit = Number(req.query.limit);
+        const limit = Number.isFinite(rawLimit)
+            ? Math.min(Math.max(Math.round(rawLimit), 1), 50)
+            : 30;
+        const period = String(req.query.period || "all").toLowerCase();
+        const statusType = String(req.query.statusType || "all").toLowerCase();
+
+        const matchQuery = {
+            seller: sellerOid,
+        };
+
+        if (statusType === "delivered") {
+            matchQuery.status = "delivered";
+        } else {
+            matchQuery.status = { $ne: "cancelled" };
+        }
+
+        if (period === "7d") {
+            const start = new Date();
+            start.setDate(start.getDate() - 7);
+            matchQuery.createdAt = { $gte: start };
+        } else if (period === "30d") {
+            const start = new Date();
+            start.setDate(start.getDate() - 30);
+            matchQuery.createdAt = { $gte: start };
+        } else if (period === "90d") {
+            const start = new Date();
+            start.setDate(start.getDate() - 90);
+            matchQuery.createdAt = { $gte: start };
+        }
+
+        const items = await Order.aggregate([
+            { $match: matchQuery },
+            { $unwind: "$items" },
+            {
+                $group: {
+                    _id: "$items.product",
+                    productName: { $first: "$items.name" },
+                    itemImage: { $first: "$items.image" },
+                    unitsSold: { $sum: { $ifNull: ["$items.quantity", 0] } },
+                    totalRevenue: {
+                        $sum: {
+                            $multiply: [
+                                { $ifNull: ["$items.price", 0] },
+                                { $ifNull: ["$items.quantity", 0] },
+                            ],
+                        },
+                    },
+                    orderIds: { $addToSet: "$_id" },
+                    lastSoldAt: { $max: "$createdAt" },
+                },
+            },
+            {
+                $lookup: {
+                    from: "products",
+                    localField: "_id",
+                    foreignField: "_id",
+                    as: "productDoc",
+                },
+            },
+            {
+                $unwind: {
+                    path: "$productDoc",
+                    preserveNullAndEmptyArrays: true,
+                },
+            },
+            {
+                $lookup: {
+                    from: "categories",
+                    localField: "productDoc.categoryId",
+                    foreignField: "_id",
+                    as: "categoryDoc",
+                },
+            },
+            {
+                $unwind: {
+                    path: "$categoryDoc",
+                    preserveNullAndEmptyArrays: true,
+                },
+            },
+            {
+                $project: {
+                    _id: 0,
+                    productId: "$_id",
+                    name: { $ifNull: ["$productDoc.name", "$productName"] },
+                    sku: { $ifNull: ["$productDoc.sku", ""] },
+                    image: {
+                        $ifNull: [
+                            "$productDoc.mainImage",
+                            {
+                                $ifNull: [
+                                    { $arrayElemAt: ["$productDoc.images", 0] },
+                                    { $ifNull: ["$itemImage", ""] },
+                                ],
+                            },
+                        ],
+                    },
+                    category: { $ifNull: ["$categoryDoc.name", "Uncategorized"] },
+                    unitsSold: 1,
+                    totalRevenue: { $round: ["$totalRevenue", 2] },
+                    orderCount: { $size: "$orderIds" },
+                    stock: { $ifNull: ["$productDoc.stock", null] },
+                    lowStockAlert: { $ifNull: ["$productDoc.lowStockAlert", 5] },
+                    lastSoldAt: 1,
+                },
+            },
+            { $sort: { unitsSold: -1, totalRevenue: -1 } },
+            { $limit: limit },
+        ]);
+
+        const rankedItems = items.map((item, idx) => ({
+            rank: idx + 1,
+            ...item,
+        }));
+
+        const totalUnits = rankedItems.reduce((sum, item) => sum + Number(item.unitsSold || 0), 0);
+        const totalRevenue = rankedItems.reduce((sum, item) => sum + Number(item.totalRevenue || 0), 0);
+
+        return handleResponse(res, 200, "Top selling products fetched successfully", {
+            items: rankedItems,
+            limit,
+            period,
+            statusType,
+            summary: {
+                productCount: rankedItems.length,
+                totalUnits,
+                totalRevenue: Number(totalRevenue.toFixed(2)),
+            },
+        });
+    } catch (error) {
+        return handleResponse(res, 500, error.message);
+    }
+};

@@ -4,8 +4,14 @@
  * @param {string} fileName - Name of the file (without extension).
  * @param {Object} headersMap - Optional mapping of keys to header labels (e.g., { id: "Transaction ID" }).
  */
+const escapeCSVCell = (value) => {
+    if (value === null || value === undefined) return '""';
+    const raw = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return `"${raw.replace(/"/g, '""')}"`;
+};
+
 export const exportToCSV = (data, fileName, headersMap = null) => {
-    if (!data || !data.length) return;
+    if (!Array.isArray(data) || !data.length) return false;
 
     // 1. Prepare Headers
     const keys = Object.keys(data[0]);
@@ -15,14 +21,9 @@ export const exportToCSV = (data, fileName, headersMap = null) => {
 
     // 2. Convert Data to Rows
     const csvContent = [
-        headers.join(','), // Header row
+        headers.map(escapeCSVCell).join(','), // Header row
         ...data.map(item =>
-            keys.map(key => {
-                let cell = item[key] === null || item[key] === undefined ? "" : item[key];
-                // Handle strings with commas by wrapping in quotes
-                cell = typeof cell === 'string' ? `"${cell.replace(/"/g, '""')}"` : cell;
-                return cell;
-            }).join(',')
+            keys.map(key => escapeCSVCell(item[key])).join(',')
         )
     ].join('\n');
 
@@ -38,5 +39,8 @@ export const exportToCSV = (data, fileName, headersMap = null) => {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return true;
     }
+    return false;
 };

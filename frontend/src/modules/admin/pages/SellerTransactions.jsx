@@ -4,6 +4,7 @@ import Badge from '@shared/components/ui/Badge';
 import Modal from '@shared/components/ui/Modal';
 import Pagination from '@shared/components/ui/Pagination';
 import { adminApi } from '../services/adminApi';
+import { exportToCSV } from '@/lib/exportUtils';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import {
@@ -137,11 +138,45 @@ const SellerTransactions = () => {
     }, [transactions, searchTerm, filterStatus, filterType, selectedSeller]);
 
     const handleExport = () => {
+        if (!filteredTransactions.length) {
+            toast.info('No transactions to export');
+            return;
+        }
         setIsExporting(true);
-        setTimeout(() => {
+        try {
+            const rows = filteredTransactions.map((t) => ({
+                id: t.id || '',
+                orderId: t.orderId || '',
+                seller: t.seller || '',
+                type: t.type || '',
+                amount: Number(t.amount || 0),
+                commissionAmount: Number(t.commissionAmount || 0),
+                taxAmount: Number(t.taxAmount || 0),
+                netPayable: Number(t.netPayable || 0),
+                status: t.status || '',
+                paymentMethod: t.paymentMethod || '',
+                date: t.date || '',
+            }));
+            exportToCSV(rows, 'seller_transactions_ledger', {
+                id: 'Transaction ID',
+                orderId: 'Order ID',
+                seller: 'Seller',
+                type: 'Type',
+                amount: 'Amount (INR)',
+                commissionAmount: 'Platform Commission (INR)',
+                taxAmount: 'Tax (INR)',
+                netPayable: 'Net Payable (INR)',
+                status: 'Status',
+                paymentMethod: 'Payment Method',
+                date: 'Date',
+            });
+            toast.success(`Exported ${rows.length} transaction(s)`);
+        } catch (error) {
+            console.error('Failed to export seller transactions:', error);
+            toast.error('Failed to export ledger');
+        } finally {
             setIsExporting(false);
-            alert('Financial ledger exported successfully.');
-        }, 1500);
+        }
     };
 
     if (loading) {
